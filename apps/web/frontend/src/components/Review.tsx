@@ -247,7 +247,9 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
 
       {slides.map((n) => {
         const findings = findingsBySlide.get(n) ?? [];
-        const issues = findings.filter((f) => f.status === "fail").length;
+        const failing = findings.filter((f) => f.status === "fail");
+        const issues = failing.length;
+        const cannotFix = failing.filter((f) => unfixed.has(f.run.id)).length;
         const before = analysis.original_previews[String(n)];
         const after = current?.previews[String(n)];
         return (
@@ -255,6 +257,7 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
             <header className="slide-head">
               <h2 id={`slide-${n}`}>{t("slide.title", { n })}</h2>
               {issues > 0 && <span className="pill bad">{t("slide.issueCount", { n: issues })}</span>}
+              {cannotFix > 0 && <span className="pill warn">{t("slide.unfixedCount", { n: cannotFix })}</span>}
             </header>
             <div className="previews">
               <Preview src={before ? previewUrl(before) : null} label={t("slide.original")} t={t} />
@@ -263,19 +266,23 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
             {findings.length === 0 ? (
               <p className="muted">{t("slide.noText")}</p>
             ) : (
-              <ul className="findings">
-                {findings.map((f) => (
-                  <FindingRow
-                    key={f.run.id}
-                    f={f}
-                    suggestions={byRun.get(f.run.id) ?? []}
-                    unfixed={unfixed.get(f.run.id)}
-                    selected={selected}
-                    onToggle={toggle}
-                    t={t}
-                  />
-                ))}
-              </ul>
+              // Without any preview the details are all there is to see, so start open.
+              <details className="slide-details" open={!before && !after}>
+                <summary aria-describedby={`slide-${n}`}>{t("slide.details", { n: findings.length })}</summary>
+                <ul className="findings">
+                  {findings.map((f) => (
+                    <FindingRow
+                      key={f.run.id}
+                      f={f}
+                      suggestions={byRun.get(f.run.id) ?? []}
+                      unfixed={unfixed.get(f.run.id)}
+                      selected={selected}
+                      onToggle={toggle}
+                      t={t}
+                    />
+                  ))}
+                </ul>
+              </details>
             )}
           </section>
         );

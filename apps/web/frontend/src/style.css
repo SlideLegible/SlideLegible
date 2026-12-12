@@ -616,8 +616,19 @@ progress {
   border-top: 1px solid var(--line);
 }
 
+.slide-details summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.slide-details[open] summary {
+  margin-bottom: 10px;
+}
+
 .slide-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
