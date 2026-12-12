@@ -1,8 +1,7 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import type { Capabilities, PolicyName } from "../api";
 import { useI18n } from "../i18n";
-
-const POLICIES: PolicyName[] = ["comfortable", "projector", "strict_aaa"];
+import { allowsSoften, ModePicker } from "./ModePicker";
 
 interface Props {
   caps: Capabilities | null | undefined;
@@ -17,8 +16,6 @@ export function UploadPanel({ caps, onAnalyze }: Props) {
   const [soften, setSoften] = useState(false);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const softenId = useId();
-  const allowSoften = caps?.policies.find((p) => p.name === policy)?.allow_soften ?? policy !== "strict_aaa";
 
   const choose = (candidate: File | undefined) => {
     if (!candidate) return;
@@ -49,7 +46,7 @@ export function UploadPanel({ caps, onAnalyze }: Props) {
         className="panel upload-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (file) onAnalyze(file, policy, soften && allowSoften);
+          if (file) onAnalyze(file, policy, soften && allowsSoften(caps, policy));
         }}
       >
         <button
@@ -79,36 +76,13 @@ export function UploadPanel({ caps, onAnalyze }: Props) {
           </p>
         )}
 
-        <fieldset className="modes">
-          <legend>{t("mode.title")}</legend>
-          {POLICIES.map((name) => (
-            <label key={name} className={`mode${policy === name ? " selected" : ""}`}>
-              <input
-                type="radio"
-                name="policy"
-                value={name}
-                checked={policy === name}
-                onChange={() => setPolicy(name)}
-              />
-              <span className="mode-name">{t(`mode.${name}`)}</span>
-              <span className="mode-desc">{t(`mode.${name}.desc`)}</span>
-            </label>
-          ))}
-        </fieldset>
-
-        <div className="soften">
-          <input
-            id={softenId}
-            type="checkbox"
-            checked={soften && allowSoften}
-            disabled={!allowSoften}
-            onChange={(e) => setSoften(e.target.checked)}
-          />
-          <label htmlFor={softenId}>
-            <span>{t("soften.label")}</span>
-            <small>{allowSoften ? t("soften.desc") : t("soften.disabled")}</small>
-          </label>
-        </div>
+        <ModePicker
+          caps={caps}
+          policy={policy}
+          soften={soften}
+          onPolicy={setPolicy}
+          onSoften={setSoften}
+        />
 
         {caps !== undefined && (
           <p className={`renderer-line${caps?.renderer ? "" : " warn"}`} role="status">

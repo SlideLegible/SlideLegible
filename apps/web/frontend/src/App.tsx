@@ -19,7 +19,7 @@ type Theme = "system" | "light" | "dark";
 type Phase =
   | { name: "idle" }
   | { name: "working"; job: Job | null }
-  | { name: "review"; analysis: Analysis }
+  | { name: "review"; uploadId: string; analysis: Analysis }
   | { name: "error"; message: string };
 
 function readSetting<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
@@ -72,17 +72,18 @@ export default function App() {
     setPhase({ name: "error", message });
   };
 
-  const analyze = useCallback(async (file: File, policy: PolicyName, soften: boolean) => {
+  /** Analyze a new file, or an already uploaded one given by its id. */
+  const analyze = useCallback(async (source: File | string, policy: PolicyName, soften: boolean) => {
     setPhase({ name: "working", job: null });
     try {
-      const upload = await api.upload(file);
-      const { job_id } = await api.analyze(upload.id, policy, soften);
+      const uploadId = typeof source === "string" ? source : (await api.upload(source)).id;
+      const { job_id } = await api.analyze(uploadId, policy, soften);
       const job = await waitForJob(job_id, (j) => setPhase({ name: "working", job: j }));
       if (job.status === "failed" || !job.result?.analysis_id) {
         throw new ApiError(job.error?.code ?? "failed", job.error?.message ?? "Analysis failed");
       }
       const analysis = await api.analysis(job.result.analysis_id);
-      setPhase({ name: "review", analysis });
+      setPhase({ name: "review", uploadId, analysis });
     } catch (error) {
       fail(error);
     }
@@ -147,6 +148,8 @@ export default function App() {
           {phase.name === "review" && (
             <Review
               analysis={phase.analysis}
+              caps={caps}
+              onChangeMode={(policy, soften) => analyze(phase.uploadId, policy, soften)}
               onCorrect={correct}
               onReset={() => setPhase({ name: "idle" })}
               onError={fail}

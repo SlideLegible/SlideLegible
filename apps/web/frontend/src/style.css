@@ -234,7 +234,8 @@ select {
   color: var(--accent-ink);
 }
 
-.primary:disabled {
+.primary:disabled,
+.secondary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -479,6 +480,21 @@ progress {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
+}
+
+.review-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.mode-panel .primary {
+  justify-self: start;
 }
 
 .review-head h1 {

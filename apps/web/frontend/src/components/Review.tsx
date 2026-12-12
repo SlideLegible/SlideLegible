@@ -4,15 +4,20 @@ import {
   previewUrl,
   reportUrl,
   type Analysis,
+  type Capabilities,
   type Correction,
   type Finding,
   type Job,
+  type PolicyName,
   type Suggestion,
 } from "../api";
 import { useI18n, type Translate } from "../i18n";
+import { allowsSoften, ModePicker } from "./ModePicker";
 
 interface Props {
   analysis: Analysis;
+  caps: Capabilities | null | undefined;
+  onChangeMode: (policy: PolicyName, soften: boolean) => void;
   onCorrect: (analysis: Analysis, ids: string[], onJob: (job: Job) => void) => Promise<Correction>;
   onReset: () => void;
   onError: (error: unknown) => void;
@@ -49,7 +54,7 @@ function toggleWithDependencies(
   return next;
 }
 
-export function Review({ analysis, onCorrect, onReset, onError }: Props) {
+export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onError }: Props) {
   const { t, lang } = useI18n();
   const report = analysis.report;
   const suggestions = report.plan.suggestions;
@@ -57,6 +62,11 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
   const [current, setCurrent] = useState<Correction | null>(analysis.proposed);
   const [updating, setUpdating] = useState<Job | null>(null);
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [choosingMode, setChoosingMode] = useState(false);
+  const [policy, setPolicy] = useState<PolicyName>(report.policy.name);
+  const [soften, setSoften] = useState(report.policy.soften_extremes);
+  const newSoften = soften && allowsSoften(caps, policy);
+  const sameMode = policy === report.policy.name && newSoften === report.policy.soften_extremes;
 
   const byRun = useMemo(() => {
     const map = new Map<string, Suggestion[]>();
@@ -109,10 +119,43 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
             {report.policy.soften_extremes ? `${t("sep")}${t("soften.label")}` : ""}
           </p>
         </div>
-        <button type="button" className="secondary" onClick={onReset}>
-          {t("review.newFile")}
-        </button>
+        <div className="review-head-actions">
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={choosingMode}
+            disabled={updating !== null}
+            onClick={() => setChoosingMode((open) => !open)}
+          >
+            {t("review.changeMode")}
+          </button>
+          <button type="button" className="secondary" onClick={onReset}>
+            {t("review.newFile")}
+          </button>
+        </div>
       </section>
+
+      {choosingMode && (
+        <form
+          className="panel mode-panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onChangeMode(policy, newSoften);
+          }}
+        >
+          <ModePicker
+            caps={caps}
+            policy={policy}
+            soften={soften}
+            onPolicy={setPolicy}
+            onSoften={setSoften}
+          />
+          <p className="muted">{t("review.changeModeHint")}</p>
+          <button type="submit" className="primary" disabled={sameMode || updating !== null}>
+            {t("review.reanalyze")}
+          </button>
+        </form>
+      )}
 
       <dl className="stats">
         <Stat label={t("summary.slides")} value={summary.slides} />
