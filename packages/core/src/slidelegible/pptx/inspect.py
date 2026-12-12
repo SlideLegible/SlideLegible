@@ -902,6 +902,7 @@ class Inspector:
                         shape_bg,
                         anchor,
                         "wordart" if warp else None,
+                        box=None if rot else rect,
                     )
                 )
         return runs
@@ -936,6 +937,7 @@ class Inspector:
         shape_bg: Background,
         anchor: ScrimAnchor | None,
         unsupported: str | None,
+        box: Rect | None = None,
     ) -> TextRun:
         r_pr = run_el.find("a:rPr", NS)
         sources = [StyleSource("run", r_pr), *sources_tail]
@@ -1017,6 +1019,8 @@ class Inspector:
             background=background,
             unsupported=unsupported,
             scrim_anchor=anchor,
+            text=text,
+            box=box,
         )
 
     # -- background walk ----------------------------------------------------------

@@ -56,6 +56,13 @@ class Rect:
             or other.bottom <= self.y
         )
 
+    def widened(self, margin: float) -> Rect:
+        return Rect(self.x - margin, self.y, self.w + 2 * margin, self.h)
+
+    def has_center_of(self, other: Rect) -> bool:
+        cx, cy = other.x + other.w / 2, other.y + other.h / 2
+        return self.x <= cx <= self.right and self.y <= cy <= self.bottom
+
     def inset(self, left: float, top: float, right: float, bottom: float) -> Rect:
         w = max(self.w - left - right, 1)
         h = max(self.h - top - bottom, 1)
@@ -176,6 +183,14 @@ class TextRun:
     background: Background
     unsupported: str | None = None
     scrim_anchor: ScrimAnchor | None = None
+    text: str = ""  # full text, used to find the run on a rendered page; never reported
+    box: Rect | None = None  # unrotated shape box; None for table cells and rotated shapes
+    glyphs: list[Rect] = field(default_factory=list)  # where the rendered characters are
+
+    @property
+    def overflows(self) -> bool:
+        """Some characters are drawn outside the shape that holds them."""
+        return self.box is not None and any(not self.box.has_center_of(g) for g in self.glyphs)
 
     def to_dict(self) -> dict[str, object]:
         return {

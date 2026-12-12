@@ -33,6 +33,7 @@ from slidelegible.render import (
     DEFAULT_DPI,
     describe_renderers,
     get_renderer,
+    release_renderers,
     render_pptx,
     thumbnail,
 )
@@ -66,6 +67,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
         store.cleanup()
+        release_renderers()
 
 
 app = FastAPI(title="SlideLegible", version=__version__, lifespan=lifespan)

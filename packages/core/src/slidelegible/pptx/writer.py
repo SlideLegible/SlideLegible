@@ -16,6 +16,9 @@ from .xml import HLINK_COLOR_EXT_URI, NS, A, P, local, parse_xml, serialize_xml
 
 FILL_TAGS = {"noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"}
 _RPR_BEFORE_FILL = {"ln"}
+# Insets to widen for each alignment so that the text can grow the way it is aligned.
+_WIDEN_SIDES = {"l": ("rIns",), "r": ("lIns",), "ctr": ("lIns", "rIns")}
+_VISIBLE_TEXT_TAGS = {"ln", "effectLst", "effectDag", "hlinkClick", "hlinkMouseOver"}
 _SPPR_BEFORE_FILL = {"xfrm", "custGeom", "prstGeom"}
 _TCPR_BEFORE_FILL = {"lnL", "lnR", "lnT", "lnB", "lnTlToBr", "lnBlToTr", "cell3D"}
 
@@ -201,6 +204,75 @@ def build_package(package: PptxPackage, replaced: dict[str, bytes]) -> bytes:
             new_info.external_attr = info.external_attr
             out.writestr(new_info, replaced.get(name, package.parts[name]))
     return buffer.getvalue()
+
+
+def align_unwrapped_text(package: PptxPackage) -> bytes:
+    """Copy of the deck whose unwrapped text LibreOffice places like PowerPoint does.
+
+    LibreOffice centers the text of a ``wrap="none"`` text box in its box, whatever the
+    paragraph alignment. Wrapping in an area far wider than the box gives the same single
+    line with the alignment respected. For rendering only; never offered for download.
+    """
+    extra = package.slide_size[0]
+    replaced: dict[str, bytes] = {}
+    for part in package.slide_parts:
+        root = parse_xml(package.parts[part])
+        changed = False
+        for sp in root.iter(f"{P}sp"):
+            body = sp.find("p:txBody/a:bodyPr", NS)
+            if body is None or body.get("wrap") != "none" or body.get("vert", "horz") != "horz":
+                continue
+            aligns = {_explicit_alignment(sp, para) for para in sp.findall("p:txBody/a:p", NS)}
+            sides = _WIDEN_SIDES.get(aligns.pop() or "") if len(aligns) == 1 else None
+            if sides is None:
+                continue
+            body.set("wrap", "square")
+            for name in sides:
+                body.set(name, str(int(body.get(name, "91440")) - extra))
+            changed = True
+        if changed:
+            replaced[part] = serialize_xml(root)
+    return build_package(package, replaced)
+
+
+def _explicit_alignment(sp: etree._Element, para: etree._Element) -> str | None:
+    """Paragraph alignment, or None when a placeholder inherits it from its layout."""
+    p_pr = para.find("a:pPr", NS)
+    level = p_pr.get("lvl", "0") if p_pr is not None else "0"
+    style = sp.find(f"p:txBody/a:lstStyle/a:lvl{int(level) + 1}pPr", NS)
+    for el in (p_pr, style):
+        if el is not None and el.get("algn"):
+            return el.get("algn")
+    return None if sp.find("p:nvSpPr/p:nvPr/p:ph", NS) is not None else "l"
+
+
+def hide_text(package: PptxPackage) -> bytes:
+    """Copy of the deck with all slide text fully transparent, used to sample backgrounds.
+
+    Unlike ``strip_text`` this keeps the layout: shapes that fit their text and table
+    rows stay the same size, so the background lines up with the rendered text.
+    """
+    replaced: dict[str, bytes] = {}
+    for part in package.slide_parts:
+        root = parse_xml(package.parts[part])
+        runs = [el for el in root.iter(f"{A}r", f"{A}fld")]
+        for run in runs:
+            r_pr = run.find("a:rPr", NS)
+            if r_pr is None:
+                r_pr = etree.Element(f"{A}rPr")
+                run.insert(0, r_pr)
+            # Outlines, effects and theme hyperlink colors would stay visible.
+            for el in list(r_pr):
+                if local(el.tag) in _VISIBLE_TEXT_TAGS:
+                    r_pr.remove(el)
+            _replace_fill(r_pr, _solid_fill(RGB(0.0, 0.0, 0.0), 0.0), _RPR_BEFORE_FILL)
+        for color in list(root.iter(f"{A}buClr")):
+            parent = color.getparent()
+            if parent is not None:
+                parent.remove(color)
+        if runs:
+            replaced[part] = serialize_xml(root)
+    return build_package(package, replaced)
 
 
 def strip_text(package: PptxPackage) -> bytes:
