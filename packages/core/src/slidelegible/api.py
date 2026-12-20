@@ -151,7 +151,8 @@ def analyze_presentation(
     if renderer is not None:
         try:
             progress("render_original", 0.15)
-            original.pages = render_pptx(renderer, data, dpi)
+            # Only glyph positions and PNGs are needed from this render.
+            original.pages = render_pptx(renderer, data, dpi, pixels=False)
             locate_text(inspection, original.pages)
             if any(r.background.needs_render or r.overflows for r in inspection.runs):
                 progress("render_backgrounds", 0.4)

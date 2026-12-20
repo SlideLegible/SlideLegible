@@ -331,7 +331,7 @@ class Workspace:
                 raise RenderingUnavailable(
                     "no_renderer", "No renderer is installed (ONLYOFFICE or LibreOffice)."
                 )
-            pages = render_pptx(renderer, data, DEFAULT_DPI)
+            pages = render_pptx(renderer, data, DEFAULT_DPI, pixels=False)
             if len(pages) != slides:
                 raise RenderingFailure(
                     "page_count_mismatch",

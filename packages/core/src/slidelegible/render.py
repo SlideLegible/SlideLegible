@@ -460,7 +460,7 @@ class Glyph:
 class PageImage:
     width: int
     height: int
-    samples: bytes  # packed RGB, row stride = width * 3
+    samples: bytes  # packed RGB, row stride = width * 3; empty unless pixels were requested
     png: bytes
     glyphs: list[Glyph] = field(default_factory=list)  # in drawing order, without whitespace
 
@@ -486,7 +486,8 @@ def _page_glyphs(page: pymupdf.Page) -> list[Glyph]:
     return result
 
 
-def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI) -> list[PageImage]:
+def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI, *, pixels: bool = True) -> list[PageImage]:
+    """Page images; ``pixels=False`` keeps only the PNG (a sixth of the memory or less)."""
     try:
         doc = pymupdf.Document(str(pdf_path))  # type: ignore[no-untyped-call]
     except Exception as exc:  # PyMuPDF raises several internal exception types
@@ -496,8 +497,8 @@ def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI) -> list[PageImage]:
         for index in range(doc.page_count):
             page = doc.load_page(index)  # type: ignore[no-untyped-call]
             pix = page.get_pixmap(dpi=dpi, alpha=False, colorspace=pymupdf.csRGB)
-            raw = bytes(pix.samples)
-            if pix.stride != pix.width * 3:
+            raw = bytes(pix.samples) if pixels else b""
+            if pixels and pix.stride != pix.width * 3:
                 raw = b"".join(
                     raw[y * pix.stride : y * pix.stride + pix.width * 3] for y in range(pix.height)
                 )
@@ -509,7 +510,9 @@ def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI) -> list[PageImage]:
     return pages
 
 
-def render_pptx(renderer: Renderer, data: bytes, dpi: int = DEFAULT_DPI) -> list[PageImage]:
+def render_pptx(
+    renderer: Renderer, data: bytes, dpi: int = DEFAULT_DPI, *, pixels: bool = True
+) -> list[PageImage]:
     """Render a PPTX given as bytes to page images using a private temp directory."""
     with tempfile.TemporaryDirectory(
         prefix="slidelegible-render-", ignore_cleanup_errors=True
@@ -518,7 +521,7 @@ def render_pptx(renderer: Renderer, data: bytes, dpi: int = DEFAULT_DPI) -> list
         source = work / "deck.pptx"
         source.write_bytes(data)
         pdf = renderer.to_pdf(source, work)
-        return rasterize(pdf, dpi)
+        return rasterize(pdf, dpi, pixels=pixels)
 
 
 def thumbnail(png: bytes, shrink: int = 1) -> bytes:

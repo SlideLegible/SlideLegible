@@ -244,7 +244,7 @@ def _correct(
         if job:
             job.stage, job.progress = "render_corrected", 0.5
         try:
-            pages = render_pptx(renderer, outcome.data, DEFAULT_DPI)
+            pages = render_pptx(renderer, outcome.data, DEFAULT_DPI, pixels=False)
             correction.previews = _preview_artifacts(pages, len(analysis.inspection.slides))
         except (RenderingFailure, RenderingUnavailable) as exc:
             correction.render_error = exc.message
