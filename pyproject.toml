@@ -15,8 +15,15 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/core/tests", "apps/web/backend/tests", "apps/mcp/tests", "tests/integration"]
-pythonpath = ["packages/core/src", "apps/web/backend/src", "apps/mcp/src", "tests/fixtures"]
+testpaths = ["packages/core/tests", "apps/web/backend/tests", "apps/mcp/tests", "tests/integration", "tests/renderer"]
+pythonpath = [
+    "packages/core/src",
+    "apps/web/backend/src",
+    "apps/mcp/src",
+    "tests/fixtures",
+    "tests/renderer",
+]
+markers = ["renderer: needs a real LibreOffice; CI runs these in the renderer job"]
 
 [tool.ruff]
 target-version = "py311"
