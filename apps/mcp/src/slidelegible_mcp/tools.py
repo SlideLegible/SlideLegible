@@ -241,18 +241,9 @@ class Workspace:
         result = analysis.result
         if offset < 0 or not 1 <= limit <= MAX_PAGE:
             raise InvalidInput("bad_page", f"Use offset >= 0 and 1 <= limit <= {MAX_PAGE}.")
-        try:
-            wanted_status = {Status(s) for s in statuses} if statuses else set(ISSUE_STATUSES)
-        except ValueError as exc:
-            names = ", ".join(s.value for s in Status)
-            raise InvalidInput("unknown_status", f"Unknown status; use {names}.") from exc
-        wanted_slides = set(slides) if slides else None
-        matches = [
-            f
-            for f in result.findings
-            if f.status in wanted_status
-            and (wanted_slides is None or f.run.slide_index in wanted_slides)
-        ]
+        matches = result.select_findings(
+            slides or None, statuses or [st.value for st in ISSUE_STATUSES]
+        )
         page = matches[offset : offset + limit]
 
         by_run: dict[str, list[str]] = {}
