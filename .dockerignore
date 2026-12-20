@@ -1,0 +1,12 @@
+.git
+.local
+.venv
+**/__pycache__
+**/.pytest_cache
+.mypy_cache
+.ruff_cache
+**/node_modules
+apps/web/frontend/dist
+examples
+tests
+docs
