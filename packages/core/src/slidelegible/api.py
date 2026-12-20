@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from importlib import resources
 
 from . import __version__
 from .analyze import Finding, Status, analyze, evaluate
 from .correct import CorrectionPlan, Suggestion, suggest_corrections
-from .errors import CorrectionConflict, RenderingFailure, RenderingUnavailable
+from .errors import (
+    CorrectionConflict,
+    InvalidInput,
+    RenderingFailure,
+    RenderingUnavailable,
+    UnsafeModification,
+)
 from .model import Certainty, Inspection
 from .policy import CorrectionPolicy
 from .pptx.inspect import inspect_package
 from .pptx.package import DEFAULT_LIMITS, PackageLimits, PptxPackage
+from .pptx.validate import validate_export
 from .pptx.writer import (
     InsertScrim,
     Operation,
@@ -63,7 +72,34 @@ class AnalysisResult:
         )
         return counts
 
-    def report(self) -> dict[str, object]:
+    def select_findings(
+        self, slides: Iterable[int] | None = None, statuses: Iterable[str] | None = None
+    ) -> list[Finding]:
+        """Findings on the given slides with the given statuses (``None`` means all)."""
+        try:
+            wanted = None if statuses is None else {Status(s) for s in statuses}
+        except ValueError as exc:
+            names = ", ".join(s.value for s in Status)
+            raise InvalidInput("unknown_status", f"Unknown status; use {names}.") from exc
+        on = None if slides is None else set(slides)
+        return [
+            f
+            for f in self.findings
+            if (wanted is None or f.status in wanted) and (on is None or f.run.slide_index in on)
+        ]
+
+    def report(
+        self, slides: Iterable[int] | None = None, statuses: Iterable[str] | None = None
+    ) -> dict[str, object]:
+        """The report described by ``schemas/report-1.0.json``.
+
+        Filters apply to ``findings`` only; ``summary`` and ``plan`` always cover the deck.
+        """
+        findings = (
+            self.findings
+            if slides is None and statuses is None
+            else self.select_findings(slides, statuses)
+        )
         return {
             "schema_version": REPORT_SCHEMA_VERSION,
             "core_version": __version__,
@@ -78,11 +114,22 @@ class AnalysisResult:
             "render_error": self.original_pages.error,
             "rendered_backgrounds": self.sampled,
             "summary": self.summary(),
-            "findings": [f.to_dict() for f in self.findings],
+            "findings": [f.to_dict() for f in findings],
             "unsupported": [u.to_dict() for u in self.inspection.unsupported],
             "warnings": list(dict.fromkeys(self.inspection.warnings)),
             "plan": self.plan.to_dict(),
         }
+
+
+def report_schema() -> dict[str, object]:
+    """JSON Schema of :meth:`AnalysisResult.report` for ``REPORT_SCHEMA_VERSION``."""
+    text = (
+        resources.files("slidelegible")
+        .joinpath(f"schemas/report-{REPORT_SCHEMA_VERSION}.json")
+        .read_text(encoding="utf-8")
+    )
+    schema: dict[str, object] = json.loads(text)
+    return schema
 
 
 def analyze_presentation(
@@ -195,8 +242,37 @@ def apply_corrections(
                 ops.append(op)
     ops = [*run_ops.values(), *ops]
     data = apply_operations(result.package, ops) if ops else result.package.source_bytes
+    if ops:
+        out = validate_export(result.package, data, {_operation_part(op) for op in ops})
+        _check_run_colors(result, out, chosen)
     verification = verify(result, data, chosen)
     return CorrectionResult(data, chosen, skipped, verification)
+
+
+def _operation_part(op: Operation) -> str:
+    if isinstance(op, SetRunColor):
+        return op.part
+    if isinstance(op, SetFill):
+        return op.target.part
+    return op.anchor.part
+
+
+def _check_run_colors(result: AnalysisResult, out: PptxPackage, chosen: list[str]) -> None:
+    """Every recolored run must read back with exactly the proposed color."""
+    by_id = result.plan.by_id()
+    expected: dict[str, str] = {}
+    for sid in chosen:  # later suggestions override earlier ones, as when applying
+        s = by_id[sid]
+        if s.kind in ("text_color", "soften_text"):
+            expected.update({rid: s.proposed.hex for rid in s.run_ids})
+    if not expected:
+        return
+    runs = {r.id: r for r in inspect_package(out, result.inspection.filename).runs}
+    wrong = [rid for rid, hex_ in expected.items() if rid in runs and runs[rid].color.hex != hex_]
+    if wrong:
+        raise UnsafeModification(
+            "color_mismatch", f"Text color was not applied as planned: {', '.join(wrong[:5])}"
+        )
 
 
 def verify(result: AnalysisResult, data: bytes, applied: list[str]) -> list[dict[str, object]]:

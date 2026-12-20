@@ -6,7 +6,7 @@ import hashlib
 import io
 import posixpath
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 from lxml import etree
@@ -17,16 +17,37 @@ from .xml import NS, parse_xml
 
 @dataclass(frozen=True)
 class PackageLimits:
-    """Optional resource limits. ``None`` disables a limit (local single-user default)."""
+    """Resource limits checked from the ZIP directory before anything is decompressed.
+
+    ``None`` disables a limit. The defaults stop ZIP bombs but accept large decks with
+    embedded video; adapters add their own file-size and slide limits.
+    """
 
     max_parts: int | None = 20_000
-    max_part_bytes: int | None = None
-    max_total_bytes: int | None = None
+    max_part_bytes: int | None = 512 * 1024 * 1024
+    max_total_bytes: int | None = 1024 * 1024 * 1024
+    # Per part (above 1 MB) and for the whole package (above 10 MB expanded).
     max_compression_ratio: float | None = 200.0
     max_slides: int | None = None
 
 
 DEFAULT_LIMITS = PackageLimits()
+
+# Defaults every adapter (Web, MCP) applies to user files, so both accept the same decks.
+DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
+DEFAULT_MAX_SLIDES = 500
+
+
+def adapter_limits(max_slides: int = DEFAULT_MAX_SLIDES) -> PackageLimits:
+    return replace(DEFAULT_LIMITS, max_slides=max_slides)
+
+
+def check_file_size(size: int, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> None:
+    if size > max_bytes:
+        raise ResourceLimitExceeded(
+            "file_too_large",
+            f"The file is {size / 1048576:.1f} MB; the limit is {max_bytes / 1048576:.0f} MB.",
+        )
 
 
 def _normalize_part(name: str) -> str:
@@ -58,11 +79,23 @@ class PptxPackage:
         infos = archive.infolist()
         if limits.max_parts is not None and len(infos) > limits.max_parts:
             raise ResourceLimitExceeded("too_many_parts", "The package contains too many parts.")
-        total = 0
-        for info in infos:
+        files = [info for info in infos if not info.is_dir()]
+        names = [info.filename for info in files]
+        if len(set(names)) != len(names):
+            raise InvalidInput("duplicate_part", "The package lists the same part twice.")
+        expanded = sum(info.file_size for info in files)
+        if limits.max_total_bytes is not None and expanded > limits.max_total_bytes:
+            raise ResourceLimitExceeded("package_too_large", "Expanded package too large.")
+        if (
+            limits.max_compression_ratio is not None
+            and expanded > 10_000_000
+            and expanded / max(len(data), 1) > limits.max_compression_ratio
+        ):
+            raise ResourceLimitExceeded(
+                "suspicious_compression", "The package expands far more than a real deck."
+            )
+        for info in files:
             name = info.filename
-            if info.is_dir():
-                continue
             normalized = posixpath.normpath(name)
             if name.startswith("/") or "\\" in name or normalized.startswith(".."):
                 raise InvalidInput("unsafe_path", f"Unsafe path in package: {name!r}")
@@ -77,9 +110,6 @@ class PptxPackage:
                 raise ResourceLimitExceeded(
                     "suspicious_compression", f"Suspicious compression ratio: {name}"
                 )
-            total += info.file_size
-            if limits.max_total_bytes is not None and total > limits.max_total_bytes:
-                raise ResourceLimitExceeded("package_too_large", "Expanded package too large.")
             try:
                 self.parts[name] = archive.read(info)
             except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
