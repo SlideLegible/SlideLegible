@@ -159,7 +159,11 @@ def capabilities() -> dict[str, Any]:
             for name in PolicyName
         ],
         "languages": list(LANGS),
-        "limits": {"max_file_bytes": settings.max_bytes, "max_slides": settings.max_slides},
+        "limits": {
+            "max_file_bytes": settings.max_bytes,
+            "max_slides": settings.max_slides,
+            "keep_uploads": settings.keep_uploads,
+        },
     }
 
 

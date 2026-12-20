@@ -836,6 +836,31 @@ code {
   font-weight: 600;
 }
 
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.pager ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pager ol button {
+  min-width: 2.5rem;
+}
+
+.list-start:focus {
+  outline: none;
+}
+
 @media (max-width: 800px) {
   .upload {
     grid-template-columns: 1fr;

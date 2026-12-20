@@ -30,6 +30,7 @@ export interface Capabilities {
   renderers: RendererInfo[];
   policies: PolicyInfo[];
   languages: string[];
+  limits?: { max_file_bytes: number; max_slides: number; keep_uploads: number };
 }
 
 export interface FillTarget {

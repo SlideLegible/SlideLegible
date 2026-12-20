@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   artifactUrl,
   previewUrl,
@@ -24,6 +24,9 @@ interface Props {
 }
 
 const fmt = (value: number | null | undefined) => (value == null ? "—" : value.toFixed(2));
+
+/** Slides shown at once; long decks are split into pages so the page stays responsive. */
+export const SLIDES_PER_PAGE = 10;
 
 /** Select a suggestion with its dependencies, or clear it together with its dependents. */
 function toggleWithDependencies(
@@ -62,6 +65,8 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
   const [current, setCurrent] = useState<Correction | null>(analysis.proposed);
   const [updating, setUpdating] = useState<Job | null>(null);
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [page, setPage] = useState(0);
+  const listStart = useRef<HTMLHeadingElement>(null);
   const [choosingMode, setChoosingMode] = useState(false);
   const [policy, setPolicy] = useState<PolicyName>(report.policy.name);
   const [soften, setSoften] = useState(report.policy.soften_extremes);
@@ -92,6 +97,22 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
   const slides = Array.from({ length: report.source.slides }, (_, i) => i + 1).filter(
     (n) => !onlyIssues || (findingsBySlide.get(n) ?? []).some((f) => f.status === "fail"),
   );
+
+  const pages = Math.max(1, Math.ceil(slides.length / SLIDES_PER_PAGE));
+  const shownPage = Math.min(page, pages - 1);
+  const shown = slides.slice(shownPage * SLIDES_PER_PAGE, (shownPage + 1) * SLIDES_PER_PAGE);
+  const goTo = (next: number) => {
+    setPage(next);
+    // Keyboard and screen reader users continue from the top of the new page.
+    requestAnimationFrame(() => {
+      listStart.current?.focus({ preventScroll: true });
+      listStart.current?.scrollIntoView({ block: "start" });
+    });
+  };
+  const pager =
+    pages > 1 ? (
+      <Pager page={shownPage} pages={pages} onPage={goTo} t={t} />
+    ) : null;
 
   const toggle = (id: string, on: boolean) =>
     setSelected((prev) => toggleWithDependencies(prev, id, on, suggestions));
@@ -197,7 +218,14 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
       <div className="toolbar" role="region" aria-label={t("review.update")}>
         <div className="toolbar-row">
           <label className="check">
-            <input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={onlyIssues}
+              onChange={(e) => {
+                setOnlyIssues(e.target.checked);
+                setPage(0);
+              }}
+            />
             {t("review.filterIssues")}
           </label>
           {suggestions.length > 0 && (
@@ -245,7 +273,17 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
         </details>
       )}
 
-      {slides.map((n) => {
+      <h2 className="visually-hidden list-start" tabIndex={-1} ref={listStart}>
+        {slides.length > 0
+          ? t("pager.range", {
+              from: shown[0],
+              to: shown[shown.length - 1],
+              total: report.source.slides,
+            })
+          : t("review.filterIssues")}
+      </h2>
+      {pager}
+      {shown.map((n) => {
         const findings = findingsBySlide.get(n) ?? [];
         const failing = findings.filter((f) => f.status === "fail");
         const issues = failing.length;
@@ -287,7 +325,51 @@ export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onErr
           </section>
         );
       })}
+      {pager}
     </div>
+  );
+}
+
+function Pager({
+  page,
+  pages,
+  onPage,
+  t,
+}: {
+  page: number;
+  pages: number;
+  onPage: (page: number) => void;
+  t: Translate;
+}) {
+  return (
+    <nav className="pager" aria-label={t("pager.label")}>
+      <button type="button" className="secondary" disabled={page === 0} onClick={() => onPage(page - 1)}>
+        {t("pager.prev")}
+      </button>
+      <ol>
+        {Array.from({ length: pages }, (_, i) => (
+          <li key={i}>
+            <button
+              type="button"
+              className={i === page ? "primary" : "secondary"}
+              aria-current={i === page ? "page" : undefined}
+              aria-label={t("pager.page", { n: i + 1 })}
+              onClick={() => onPage(i)}
+            >
+              {i + 1}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        className="secondary"
+        disabled={page === pages - 1}
+        onClick={() => onPage(page + 1)}
+      >
+        {t("pager.next")}
+      </button>
+    </nav>
   );
 }
 
