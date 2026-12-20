@@ -41,6 +41,7 @@ class Artifact:
 class Job:
     id: str
     kind: str
+    upload_id: str
     status: str = "queued"  # queued | running | completed | failed
     stage: str = "queued"
     progress: float = 0.0
@@ -90,11 +91,44 @@ class Store:
             self.artifacts[artifact_id] = artifact
         return artifact
 
-    def new_job(self, kind: str) -> Job:
-        job = Job(new_id(), kind)
+    def new_job(self, kind: str, upload_id: str) -> Job:
+        job = Job(new_id(), kind, upload_id)
         with self.lock:
             self.jobs[job.id] = job
         return job
+
+    def pending_jobs(self) -> int:
+        with self.lock:
+            return sum(1 for j in self.jobs.values() if j.status in ("queued", "running"))
+
+    def evict_uploads(self, keep: int) -> list[str]:
+        """Delete all but the newest ``keep`` uploads, with their analyses and files.
+
+        Uploads with a queued or running job are kept until the job ends.
+        """
+        with self.lock:
+            busy = {j.upload_id for j in self.jobs.values() if j.status in ("queued", "running")}
+            old = list(self.uploads)[: max(len(self.uploads) - keep, 0)]
+            removed: list[str] = []
+            for upload_id in old:
+                if upload_id in busy:
+                    continue
+                upload = self.uploads.pop(upload_id)
+                upload.path.unlink(missing_ok=True)
+                for aid in [a.id for a in self.analyses.values() if a.upload_id == upload_id]:
+                    record = self.analyses.pop(aid)
+                    artifacts = set(record.original_previews.values())
+                    for cid in [c.id for c in self.corrections.values() if c.analysis_id == aid]:
+                        correction = self.corrections.pop(cid)
+                        artifacts |= {correction.pptx_artifact, *correction.previews.values()}
+                    for art in artifacts:
+                        artifact = self.artifacts.pop(art, None)
+                        if artifact is not None:
+                            artifact.path.unlink(missing_ok=True)
+                for jid in [j.id for j in self.jobs.values() if j.upload_id == upload_id]:
+                    del self.jobs[jid]
+                removed.append(upload_id)
+            return removed
 
     def cleanup(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
