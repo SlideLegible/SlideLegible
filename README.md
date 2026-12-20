@@ -18,7 +18,7 @@ The scope is color contrast for [supported PowerPoint content](docs/supported-co
 
 ## Interfaces and architecture
 
-The project is a monorepo with a shared Python library at its center. The web backend calls the core APIs for parsing, analysis, correction, previews, and reports, and the planned MCP server will call the same APIs. Each adapter translates its own protocol inputs and outputs without reimplementing domain logic. A future CLI can use the same package.
+The project is a monorepo with a shared Python library at its center. The web backend and the MCP server both call the core APIs for parsing, analysis, correction, previews, and reports. Each adapter translates its own protocol inputs and outputs without reimplementing domain logic. A future CLI can use the same package.
 
 ```text
 Web UI ── Web API ──┐
@@ -26,13 +26,15 @@ Web UI ── Web API ──┐
 MCP client ─ MCP ───┘
 ```
 
-The stack is Python, `python-pptx` with targeted `lxml` OOXML support, PyMuPDF, FastAPI, and React/TypeScript with Vite; the MCP server will use the official Python MCP SDK. ONLYOFFICE (`x2t`) or LibreOffice headless renders previews. `uv`, pytest, Ruff, and mypy handle the workspace and checks, and GitHub Actions runs them on every pull request. Docker is not set up yet. Details and tradeoffs are in the [architecture](docs/architecture.md) and [decision records](docs/decisions/README.md).
+The stack is Python, `python-pptx` with targeted `lxml` OOXML support, PyMuPDF, FastAPI, React/TypeScript with Vite, and the official Python MCP SDK. ONLYOFFICE (`x2t`) or LibreOffice headless renders previews. `uv`, pytest, Ruff, and mypy handle the workspace and checks, and GitHub Actions runs them on every pull request. Docker is not set up yet. Details and tradeoffs are in the [architecture](docs/architecture.md) and [decision records](docs/decisions/README.md).
 
 ## Project status
 
 **The color contrast MVP works as a local web tool.** Upload a `.pptx`, choose a mode (comfortable reading, projector, strict AAA), review findings with original and corrected previews, accept or reject each change, and download the corrected deck and an HTML report. See [supported content](docs/supported-content.md) for exactly what is analyzed and changed. Font size and line spacing are not implemented.
 
-Not done yet: the MCP server, Docker, and the limits and authentication needed before exposing the web tool to a network. The web tool has no login and no upload size or slide limits, so run it only on your own machine. Remaining work is tracked in the [implementation checklist](docs/TODO.md).
+The same checks are available to AI clients through a local [MCP server](apps/mcp/README.md) (stdio): `uv run slidelegible-mcp --allow /path/to/decks`.
+
+Not done yet: remote MCP (Streamable HTTP), Docker, and the limits and authentication needed before exposing the web tool to a network. The web tool has no login and no upload size or slide limits, so run it only on your own machine. Remaining work is tracked in the [implementation checklist](docs/TODO.md).
 
 ## Run locally
 
