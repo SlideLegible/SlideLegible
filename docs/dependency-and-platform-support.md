@@ -6,7 +6,7 @@ This review covers the direct dependencies declared in the Python and frontend p
 
 | Component | Direct dependency | Use | Declared license |
 | --- | --- | --- | --- |
-| Python runtime | SlideLegible Core | Shared analysis library | MIT (this repository) |
+| Python runtime | SlideLegible Core | Shared analysis library | AGPL-3.0-or-later (this repository) |
 | Python runtime | [FastAPI](https://pypi.org/project/fastapi/) | Web API | MIT |
 | Python runtime | [MCP Python SDK](https://pypi.org/project/mcp/) | MCP adapter | MIT |
 | Python runtime | [python-pptx](https://pypi.org/project/python-pptx/) | Package helpers, fixtures | MIT |
@@ -25,7 +25,7 @@ This review covers the direct dependencies declared in the Python and frontend p
 | Frontend development | [TypeScript](https://www.npmjs.com/package/typescript) | Type checking and compilation | Apache-2.0 |
 | Frontend development | [@types/react](https://www.npmjs.com/package/@types/react) and [@types/react-dom](https://www.npmjs.com/package/@types/react-dom) | React type definitions | MIT |
 
-TypeScript is a development-only tool and is not bundled into the application runtime. The project itself is MIT licensed. Recheck direct and transitive licenses when dependency versions change and before publishing artifacts.
+TypeScript is a development-only tool and is not bundled into the application runtime. The project itself is licensed AGPL-3.0-or-later because of PyMuPDF (ADR 004). Recheck direct and transitive licenses when dependency versions change and before publishing artifacts.
 
 ## Operating system targets
 
@@ -33,7 +33,7 @@ These are project targets, not a claim that the current scaffold has passed a re
 
 | Area | Target | Status and limits |
 | --- | --- | --- |
-| Python core, Web development, and local MCP | Windows 11, macOS 11+, and 64-bit Linux; Python 3.11–3.13 | Intended targets. Cross-platform automated coverage is not configured yet. |
+| Python core, Web development, and local MCP | Windows 11, macOS 11+, and 64-bit Linux; Python 3.11–3.13 | Intended targets. CI runs the checks on Linux with Python 3.11–3.13; Windows and macOS are not covered. |
 | Hosted Web backend | 64-bit Linux container | First deployment target; container and resource limits remain to be defined. |
 | Local slide rendering | ONLYOFFICE Desktop Editors (`x2t`) or LibreOffice on Windows, macOS, or Linux | Optional; see ADR 004. ONLYOFFICE support is untested in CI. |
 | Slide rendering | LibreOffice headless in the hosted Linux container | Planned renderer environment. Pin the LibreOffice build and validate it before promising rendering support. |
