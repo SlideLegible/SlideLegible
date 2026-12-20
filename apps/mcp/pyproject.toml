@@ -9,6 +9,9 @@ dependencies = [
     "slidelegible-core",
 ]
 
+[project.scripts]
+slidelegible-mcp = "slidelegible_mcp.__main__:main"
+
 [build-system]
 requires = ["hatchling>=1.26,<2"]
 build-backend = "hatchling.build"
