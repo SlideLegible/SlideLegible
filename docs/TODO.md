@@ -62,10 +62,10 @@ This checklist tracks implementation work. Documentation in this planning phase 
 
 ## Phase 8 — MCP adapter
 
-- [ ] Create an MCP adapter depending on the core public package only.
-- [ ] Implement analyze, apply-corrections, get-report, and preview tools with structured schemas.
-- [ ] Enforce configured local path allowlists, output handling, size limits, and artifact cleanup.
-- [ ] Test tool results against core reports and test stdio lifecycle.
+- [x] Create an MCP adapter depending on the core public package only.
+- [x] Implement analyze, apply-corrections, get-report, and preview tools with structured schemas.
+- [x] Enforce configured local path allowlists, output handling, size limits, and artifact cleanup.
+- [x] Test tool results against core reports and test stdio lifecycle.
 - [ ] Decide whether and how to deploy authenticated Streamable HTTP; keep disabled until security requirements are met.
 
 ## Phase 9 — Web backend
@@ -105,5 +105,6 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - Package limits exist (`PackageLimits`) but the local Web deployment disables size and slide limits; time and memory limits are not enforced yet.
 - ONLYOFFICE (`x2t`) rendering is implemented next to LibreOffice (ADR 004) and is tested with a fake converter only.
 - Rendering has a timeout but no memory limit or sandbox; visual regression baselines are not set up.
+- The MCP server (`apps/mcp`) runs over stdio only, with `--allow` folders, a file size and slide limit, and outputs that never overwrite a file. Input schemas are typed; results are JSON in `structuredContent` without a published output schema, because errors share the same channel. Remote Streamable HTTP stays disabled.
 - CI (`.github/workflows/ci.yml`) runs Ruff, mypy, and pytest on Linux with Python 3.11–3.13 and builds the frontend. The pinned renderer job is not set up, so the Phase 11 CI item stays open.
 - The Web backend is local single-user: no authentication, rate limits, or expiry beyond deleting everything when the server stops.
