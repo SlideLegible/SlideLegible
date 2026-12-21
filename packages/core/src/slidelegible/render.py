@@ -15,19 +15,24 @@ Environment variables:
 
 from __future__ import annotations
 
+import atexit
 import os
 import platform
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 from xml.sax.saxutils import escape
 
 import pymupdf
+from lxml import etree
 
-from .errors import RenderingFailure, RenderingUnavailable
+from .errors import RenderingFailure, RenderingUnavailable, SlideLegibleError
+from .pptx.package import PptxPackage
+from .pptx.writer import align_unwrapped_text
 
 DEFAULT_DPI = 150
 
@@ -76,6 +81,44 @@ def _first_existing(candidates: list[str | None]) -> str | None:
 
 
 # --- LibreOffice ---------------------------------------------------------------------
+
+
+class _LibreOfficeProfile:
+    """One private LibreOffice profile shared by every conversion in this process.
+
+    Creating a profile takes LibreOffice far longer than converting a typical deck,
+    so it is kept until the process exits. LibreOffice allows one instance per
+    profile: hold ``lock`` for the whole conversion.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self._path: Path | None = None
+
+    @property
+    def exists(self) -> bool:
+        return self._path is not None and self._path.is_dir()
+
+    def path(self) -> Path:
+        if self._path is None or not self._path.is_dir():
+            self._path = Path(tempfile.mkdtemp(prefix="slidelegible-lo-profile-"))
+        return self._path
+
+    def discard(self) -> None:
+        """Drop the profile so that the next conversion starts from a clean one."""
+        if self._path is not None:
+            shutil.rmtree(self._path, ignore_errors=True)
+            self._path = None
+
+
+_LO_PROFILE = _LibreOfficeProfile()
+atexit.register(_LO_PROFILE.discard)
+
+
+def release_renderers() -> None:
+    """Delete files kept between conversions. Servers call this on shutdown, because
+    ``atexit`` does not run when the process is ended by a signal such as SIGTERM."""
+    _LO_PROFILE.discard()
 
 
 class LibreOfficeRenderer:
@@ -127,8 +170,36 @@ class LibreOfficeRenderer:
     def to_pdf(self, source: Path, work_dir: Path) -> Path:
         if not self.executable:
             raise RenderingUnavailable("libreoffice_missing", "LibreOffice was not found.")
-        profile = work_dir / "lo-profile"
-        profile.mkdir(parents=True, exist_ok=True)
+        source = self._prepare(source, work_dir)
+        with _LO_PROFILE.lock:
+            reused = _LO_PROFILE.exists
+            try:
+                return self._convert(source, work_dir, _LO_PROFILE.path())
+            except RenderingFailure as exc:
+                # A crash or timeout can leave the profile locked or damaged.
+                _LO_PROFILE.discard()
+                if not reused or exc.code != "render_failed":
+                    raise
+            try:
+                return self._convert(source, work_dir, _LO_PROFILE.path())
+            except RenderingFailure:
+                _LO_PROFILE.discard()
+                raise
+
+    @staticmethod
+    def _prepare(source: Path, work_dir: Path) -> Path:
+        try:
+            data = align_unwrapped_text(PptxPackage(source.read_bytes()))
+        except (OSError, ValueError, etree.XMLSyntaxError, SlideLegibleError):
+            return source  # let LibreOffice report what is wrong with the file
+        folder = work_dir / "lo-in"
+        folder.mkdir(parents=True, exist_ok=True)
+        prepared = folder / source.name
+        prepared.write_bytes(data)
+        return prepared
+
+    def _convert(self, source: Path, work_dir: Path, profile: Path) -> Path:
+        assert self.executable is not None
         out_dir = work_dir / "lo-out"
         out_dir.mkdir(parents=True, exist_ok=True)
         # Hidden slides are exported so pages map 1:1 to slides (LibreOffice 7.4+ syntax);
@@ -374,16 +445,45 @@ def describe_renderers() -> list[RendererInfo]:
 # --- rasterizing ---------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Glyph:
+    """One character on a rendered page; the box is in fractions of the page size."""
+
+    char: str
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
 @dataclass
 class PageImage:
     width: int
     height: int
     samples: bytes  # packed RGB, row stride = width * 3
     png: bytes
+    glyphs: list[Glyph] = field(default_factory=list)  # in drawing order, without whitespace
 
     def pixel(self, x: int, y: int) -> tuple[int, int, int]:
         i = (y * self.width + x) * 3
         return self.samples[i], self.samples[i + 1], self.samples[i + 2]
+
+
+def _page_glyphs(page: pymupdf.Page) -> list[Glyph]:
+    width, height = page.rect.width, page.rect.height
+    result: list[Glyph] = []
+    text = page.get_text("rawdict", flags=0)  # type: ignore[no-untyped-call]
+    for block in text["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                for char in span["chars"]:
+                    if not char["c"].strip():
+                        continue
+                    x0, y0, x1, y1 = char["bbox"]
+                    result.append(
+                        Glyph(char["c"], x0 / width, y0 / height, x1 / width, y1 / height)
+                    )
+    return result
 
 
 def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI) -> list[PageImage]:
@@ -401,7 +501,9 @@ def rasterize(pdf_path: Path, dpi: int = DEFAULT_DPI) -> list[PageImage]:
                 raw = b"".join(
                     raw[y * pix.stride : y * pix.stride + pix.width * 3] for y in range(pix.height)
                 )
-            pages.append(PageImage(pix.width, pix.height, raw, bytes(pix.tobytes("png"))))
+            pages.append(
+                PageImage(pix.width, pix.height, raw, bytes(pix.tobytes("png")), _page_glyphs(page))
+            )
     finally:
         doc.close()  # type: ignore[no-untyped-call]
     return pages

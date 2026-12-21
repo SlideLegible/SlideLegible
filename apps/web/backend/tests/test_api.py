@@ -66,6 +66,16 @@ def test_full_flow(client: TestClient) -> None:
     assert "可讀性報告" in zh.text
 
 
+def test_shutdown_deletes_renderer_files() -> None:
+    from slidelegible import render
+    from slidelegible_web.app import app
+
+    with TestClient(app):
+        folder = render._LO_PROFILE.path()
+        assert folder.is_dir()
+    assert not folder.exists()
+
+
 def test_invalid_upload(client: TestClient) -> None:
     files = {"file": ("x.pptx", b"hello", "application/octet-stream")}
     response = client.post("/api/v1/presentations", files=files)

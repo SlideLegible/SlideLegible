@@ -4,15 +4,20 @@ import {
   previewUrl,
   reportUrl,
   type Analysis,
+  type Capabilities,
   type Correction,
   type Finding,
   type Job,
+  type PolicyName,
   type Suggestion,
 } from "../api";
 import { useI18n, type Translate } from "../i18n";
+import { allowsSoften, ModePicker } from "./ModePicker";
 
 interface Props {
   analysis: Analysis;
+  caps: Capabilities | null | undefined;
+  onChangeMode: (policy: PolicyName, soften: boolean) => void;
   onCorrect: (analysis: Analysis, ids: string[], onJob: (job: Job) => void) => Promise<Correction>;
   onReset: () => void;
   onError: (error: unknown) => void;
@@ -49,7 +54,7 @@ function toggleWithDependencies(
   return next;
 }
 
-export function Review({ analysis, onCorrect, onReset, onError }: Props) {
+export function Review({ analysis, caps, onChangeMode, onCorrect, onReset, onError }: Props) {
   const { t, lang } = useI18n();
   const report = analysis.report;
   const suggestions = report.plan.suggestions;
@@ -57,6 +62,11 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
   const [current, setCurrent] = useState<Correction | null>(analysis.proposed);
   const [updating, setUpdating] = useState<Job | null>(null);
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [choosingMode, setChoosingMode] = useState(false);
+  const [policy, setPolicy] = useState<PolicyName>(report.policy.name);
+  const [soften, setSoften] = useState(report.policy.soften_extremes);
+  const newSoften = soften && allowsSoften(caps, policy);
+  const sameMode = policy === report.policy.name && newSoften === report.policy.soften_extremes;
 
   const byRun = useMemo(() => {
     const map = new Map<string, Suggestion[]>();
@@ -109,10 +119,43 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
             {report.policy.soften_extremes ? `${t("sep")}${t("soften.label")}` : ""}
           </p>
         </div>
-        <button type="button" className="secondary" onClick={onReset}>
-          {t("review.newFile")}
-        </button>
+        <div className="review-head-actions">
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={choosingMode}
+            disabled={updating !== null}
+            onClick={() => setChoosingMode((open) => !open)}
+          >
+            {t("review.changeMode")}
+          </button>
+          <button type="button" className="secondary" onClick={onReset}>
+            {t("review.newFile")}
+          </button>
+        </div>
       </section>
+
+      {choosingMode && (
+        <form
+          className="panel mode-panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onChangeMode(policy, newSoften);
+          }}
+        >
+          <ModePicker
+            caps={caps}
+            policy={policy}
+            soften={soften}
+            onPolicy={setPolicy}
+            onSoften={setSoften}
+          />
+          <p className="muted">{t("review.changeModeHint")}</p>
+          <button type="submit" className="primary" disabled={sameMode || updating !== null}>
+            {t("review.reanalyze")}
+          </button>
+        </form>
+      )}
 
       <dl className="stats">
         <Stat label={t("summary.slides")} value={summary.slides} />
@@ -204,7 +247,9 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
 
       {slides.map((n) => {
         const findings = findingsBySlide.get(n) ?? [];
-        const issues = findings.filter((f) => f.status === "fail").length;
+        const failing = findings.filter((f) => f.status === "fail");
+        const issues = failing.length;
+        const cannotFix = failing.filter((f) => unfixed.has(f.run.id)).length;
         const before = analysis.original_previews[String(n)];
         const after = current?.previews[String(n)];
         return (
@@ -212,6 +257,7 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
             <header className="slide-head">
               <h2 id={`slide-${n}`}>{t("slide.title", { n })}</h2>
               {issues > 0 && <span className="pill bad">{t("slide.issueCount", { n: issues })}</span>}
+              {cannotFix > 0 && <span className="pill warn">{t("slide.unfixedCount", { n: cannotFix })}</span>}
             </header>
             <div className="previews">
               <Preview src={before ? previewUrl(before) : null} label={t("slide.original")} t={t} />
@@ -220,19 +266,23 @@ export function Review({ analysis, onCorrect, onReset, onError }: Props) {
             {findings.length === 0 ? (
               <p className="muted">{t("slide.noText")}</p>
             ) : (
-              <ul className="findings">
-                {findings.map((f) => (
-                  <FindingRow
-                    key={f.run.id}
-                    f={f}
-                    suggestions={byRun.get(f.run.id) ?? []}
-                    unfixed={unfixed.get(f.run.id)}
-                    selected={selected}
-                    onToggle={toggle}
-                    t={t}
-                  />
-                ))}
-              </ul>
+              // Without any preview the details are all there is to see, so start open.
+              <details className="slide-details" open={!before && !after}>
+                <summary aria-describedby={`slide-${n}`}>{t("slide.details", { n: findings.length })}</summary>
+                <ul className="findings">
+                  {findings.map((f) => (
+                    <FindingRow
+                      key={f.run.id}
+                      f={f}
+                      suggestions={byRun.get(f.run.id) ?? []}
+                      unfixed={unfixed.get(f.run.id)}
+                      selected={selected}
+                      onToggle={toggle}
+                      t={t}
+                    />
+                  ))}
+                </ul>
+              </details>
             )}
           </section>
         );

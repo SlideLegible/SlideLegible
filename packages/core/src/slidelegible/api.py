@@ -13,9 +13,17 @@ from .model import Certainty, Inspection
 from .policy import CorrectionPolicy
 from .pptx.inspect import inspect_package
 from .pptx.package import DEFAULT_LIMITS, PackageLimits, PptxPackage
-from .pptx.writer import InsertScrim, Operation, SetFill, SetRunColor, apply_operations, strip_text
+from .pptx.writer import (
+    InsertScrim,
+    Operation,
+    SetFill,
+    SetRunColor,
+    apply_operations,
+    hide_text,
+    strip_text,
+)
 from .render import DEFAULT_DPI, PageImage, Renderer, RendererInfo, render_pptx
-from .sampling import apply_samples
+from .sampling import apply_samples, locate_text
 
 REPORT_SCHEMA_VERSION = "1.0"
 ProgressFn = Callable[[str, float], None]
@@ -97,10 +105,15 @@ def analyze_presentation(
         try:
             progress("render_original", 0.15)
             original.pages = render_pptx(renderer, data, dpi)
-            if any(r.background.needs_render for r in inspection.runs):
+            locate_text(inspection, original.pages)
+            if any(r.background.needs_render or r.overflows for r in inspection.runs):
                 progress("render_backgrounds", 0.4)
-                stripped = render_pptx(renderer, strip_text(package), dpi)
-                sampled = apply_samples(inspection, stripped)
+                # Transparent text is only verified with LibreOffice; elsewhere remove the text.
+                keep_layout = renderer.info.name == "libreoffice"
+                textless = hide_text(package) if keep_layout else strip_text(package)
+                sampled = apply_samples(
+                    inspection, render_pptx(renderer, textless, dpi), keep_layout=keep_layout
+                )
         except (RenderingFailure, RenderingUnavailable) as exc:
             original.error = exc.message
             inspection.warnings.append(f"rendering failed: {exc.message}")
@@ -191,6 +204,7 @@ def verify(result: AnalysisResult, data: bytes, applied: list[str]) -> list[dict
     out_pkg = PptxPackage(data)
     out = inspect_package(out_pkg, result.inspection.filename)
     out_runs = {r.id: r for r in out.runs}
+    original = {r.id: r for r in result.inspection.runs}
     by_id = result.plan.by_id()
     checks: list[dict[str, object]] = []
     for sid in applied:
@@ -200,7 +214,11 @@ def verify(result: AnalysisResult, data: bytes, applied: list[str]) -> list[dict
             if run is None:
                 checks.append({"suggestion": sid, "run": rid, "status": "missing"})
                 continue
-            if run.background.certainty != Certainty.EXACT:
+            # The output is not rendered, so a background that had to be sampled before
+            # cannot be confirmed from the file alone.
+            if Certainty.EXACT != run.background.certainty or (
+                original[rid].background.certainty == Certainty.RENDERED
+            ):
                 checks.append({"suggestion": sid, "run": rid, "status": "estimate"})
                 continue
             finding = evaluate(run, result.policy)

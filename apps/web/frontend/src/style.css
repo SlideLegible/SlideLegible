@@ -234,7 +234,8 @@ select {
   color: var(--accent-ink);
 }
 
-.primary:disabled {
+.primary:disabled,
+.secondary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -481,6 +482,21 @@ progress {
   gap: 16px;
 }
 
+.review-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.mode-panel .primary {
+  justify-self: start;
+}
+
 .review-head h1 {
   font-size: clamp(22px, 3.5vw, 30px);
   overflow-wrap: anywhere;
@@ -600,8 +616,19 @@ progress {
   border-top: 1px solid var(--line);
 }
 
+.slide-details summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.slide-details[open] summary {
+  margin-bottom: 10px;
+}
+
 .slide-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }

@@ -631,7 +631,7 @@ class Planner:
         by_shape: dict[str, list[_Ctx]] = defaultdict(list)
         for c in ctxs:
             anchor = c.finding.run.scrim_anchor
-            if c.finding.run.background.samples and anchor is not None:
+            if c.finding.run.background.colors() and anchor is not None:
                 by_shape[f"{anchor.part}#{anchor.shape_path}"].append(c)
             elif c.finding.status == Status.FAIL:
                 self.unfixed.append(
@@ -640,7 +640,10 @@ class Planner:
         for members in by_shape.values():
             if all(self._ok(m) for m in members):
                 continue
-            samples = members[0].finding.run.background.samples
+            # Runs of one shape share a scrim, so it has to work behind all of them.
+            samples = list(
+                dict.fromkeys(x for m in members for x in m.finding.run.background.colors())
+            )
             slide = members[0].finding.run.slide_index
             dark, light = self.theme_by_slide.get(slide, (BLACK, WHITE))
             light_text = sum(relative_luminance(m.fg) for m in members) / len(members) > 0.18

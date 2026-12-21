@@ -34,7 +34,9 @@ Direct `srgbClr`, `schemeClr` (through the effective color map, including slide 
 | Picture | Rendered sample | rendered estimate | Semi-transparent scrim in the theme's dark or light color, then text color if needed. Needs a renderer. |
 | Partly overlapping shapes, charts | Rendered sample | rendered estimate | Text color if one color passes everywhere. |
 
-Rotated shapes use their unrotated box. The sampled area is the whole text box minus its insets, which is conservative for short text in large boxes.
+Rendered samples are taken behind the characters themselves, located in the rendered PDF. Runs of the same color in one shape are measured together, so they get the same fix. If the characters cannot be found, the whole text box minus its insets is used, which is conservative for short text in large boxes (rotated shapes then use their unrotated box).
+
+Text drawn outside its shape is also measured where it appears, even when the shape has a solid fill; the result is a rendered estimate. This needs a renderer, and text that runs off the slide is not detected.
 
 ## Package handling
 

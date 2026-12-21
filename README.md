@@ -1,22 +1,24 @@
 # SlideLegible
 
-SlideLegible is a planned open-source tool for finding and correcting text contrast problems in PowerPoint presentations while preserving the author's visual design.
+[![CI](https://github.com/SlideLegible/SlideLegible/actions/workflows/ci.yml/badge.svg)](https://github.com/SlideLegible/SlideLegible/actions/workflows/ci.yml)
 
-PowerPoint color is often inherited through themes, layouts, placeholders, transparency, and layered artwork. That makes contrast problems difficult to spot consistently by eye or by inspecting a single color value. SlideLegible is designed to resolve those presentation details, explain findings, and offer reviewable corrections.
+SlideLegible is an open-source tool for finding and correcting text contrast problems in PowerPoint presentations while preserving the author's visual design.
 
-## Planned capabilities
+PowerPoint color is often inherited through themes, layouts, placeholders, transparency, and layered artwork. That makes contrast problems difficult to spot consistently by eye or by inspecting a single color value. SlideLegible resolves those presentation details, explains its findings, and offers corrections you review before applying.
 
-- Inspect `.pptx` text, effective colors, and likely text backgrounds.
+## Capabilities
+
+- Inspect `.pptx` text, effective colors, and the background behind each piece of text.
 - Evaluate text contrast with WCAG 2.x ratios, with APCA as supplementary information.
 - Recommend minimally disruptive color changes and report the before-and-after values.
 - Review slide previews and selectively apply recommendations.
-- Export a corrected presentation and a structured report.
+- Export a corrected presentation and an HTML report in Traditional Chinese or English.
 
-The initial MVP is limited to color contrast analysis and correction for supported PowerPoint content. Complex image and gradient backgrounds will be identified as estimates where possible. Font sizing, line spacing, PDF correction, color-vision simulation, and PowerPoint add-ins are future possibilities.
+The scope is color contrast for [supported PowerPoint content](docs/supported-content.md). Picture and gradient backgrounds need a renderer; text that cannot be fixed safely is flagged instead of changed. Font sizing, line spacing, PDF correction, color-vision simulation, and PowerPoint add-ins are future possibilities.
 
 ## Interfaces and architecture
 
-The project is planned as a monorepo with a shared Python library at its center. A web backend and an MCP server will both call the same core APIs for parsing, analysis, correction, previews, and reports. They will translate their own protocol inputs and outputs without reimplementing domain logic. A future CLI can use the same package.
+The project is a monorepo with a shared Python library at its center. The web backend calls the core APIs for parsing, analysis, correction, previews, and reports, and the planned MCP server will call the same APIs. Each adapter translates its own protocol inputs and outputs without reimplementing domain logic. A future CLI can use the same package.
 
 ```text
 Web UI ── Web API ──┐
@@ -24,11 +26,13 @@ Web UI ── Web API ──┐
 MCP client ─ MCP ───┘
 ```
 
-The proposed stack is Python, `python-pptx` with targeted `lxml` OOXML support, FastAPI, React/TypeScript with Vite, and the official Python MCP SDK. LibreOffice headless is the planned rendering engine. `uv`, pytest, Ruff, Docker, and GitHub Actions are candidates for workspace, quality, deployment, and CI tooling. Details and tradeoffs are in the [architecture](docs/architecture.md) and [decision records](docs/decisions/README.md).
+The stack is Python, `python-pptx` with targeted `lxml` OOXML support, PyMuPDF, FastAPI, and React/TypeScript with Vite; the MCP server will use the official Python MCP SDK. ONLYOFFICE (`x2t`) or LibreOffice headless renders previews. `uv`, pytest, Ruff, and mypy handle the workspace and checks, and GitHub Actions runs them on every pull request. Docker is not set up yet. Details and tradeoffs are in the [architecture](docs/architecture.md) and [decision records](docs/decisions/README.md).
 
 ## Project status
 
-**MVP (color contrast) implemented on a local web tool.** Upload a `.pptx`, choose a mode (comfortable reading, projector, strict AAA), review findings with original and corrected previews, accept or reject each change, and download the corrected deck and an HTML report. See [supported content](docs/supported-content.md) for exactly what is analyzed and changed. Font size and line spacing are not implemented.
+**The color contrast MVP works as a local web tool.** Upload a `.pptx`, choose a mode (comfortable reading, projector, strict AAA), review findings with original and corrected previews, accept or reject each change, and download the corrected deck and an HTML report. See [supported content](docs/supported-content.md) for exactly what is analyzed and changed. Font size and line spacing are not implemented.
+
+Not done yet: the MCP server, Docker, and the limits and authentication needed before exposing the web tool to a network. The web tool has no login and no upload size or slide limits, so run it only on your own machine. Remaining work is tracked in the [implementation checklist](docs/TODO.md).
 
 ## Run locally
 
@@ -72,6 +76,8 @@ uv run pytest
 uv run python tests/fixtures/decks.py fixtures-out
 ```
 
+CI runs Ruff (lint and format), mypy, and pytest on Python 3.11–3.13, and builds the frontend. The tests use fake renderers, so CI does not install LibreOffice or ONLYOFFICE.
+
 The last command writes synthetic test decks, including `demo.pptx` with every supported case; `examples/demo-low-contrast.pptx` is a copy.
 
 ## Documentation
@@ -92,4 +98,8 @@ The last command writes synthetic test decks, including `demo.pptx` with every s
 
 ## Contributing
 
-Contributions will be welcome as implementation begins. For now, please review the design documents and open an issue or discussion to propose changes. Future contributions should keep domain behavior in the shared core, add regression fixtures for supported PowerPoint constructs, and clearly label renderer-dependent behavior. The project is distributed under the [MIT License](LICENSE).
+Open an issue to report a problem or propose a change. Contributions should keep domain behavior in the shared core, add regression fixtures for supported PowerPoint constructs, and clearly label renderer-dependent behavior. Before opening a pull request, run the checks above; CI must pass.
+
+## License
+
+SlideLegible is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later), because it depends on PyMuPDF. See [ADR 004](docs/decisions/004-renderers-and-rasterizing.md).

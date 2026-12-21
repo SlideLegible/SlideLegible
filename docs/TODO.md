@@ -105,4 +105,5 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - Package limits exist (`PackageLimits`) but the local Web deployment disables size and slide limits; time and memory limits are not enforced yet.
 - ONLYOFFICE (`x2t`) rendering is implemented next to LibreOffice (ADR 004) and is tested with a fake converter only.
 - Rendering has a timeout but no memory limit or sandbox; visual regression baselines are not set up.
+- CI (`.github/workflows/ci.yml`) runs Ruff, mypy, and pytest on Linux with Python 3.11–3.13 and builds the frontend. The pinned renderer job is not set up, so the Phase 11 CI item stays open.
 - The Web backend is local single-user: no authentication, rate limits, or expiry beyond deleting everything when the server stops.
