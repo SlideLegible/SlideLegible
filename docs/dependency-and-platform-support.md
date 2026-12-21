@@ -16,6 +16,7 @@ This review covers the direct dependencies declared in the Python and frontend p
 | Python runtime | [python-multipart](https://pypi.org/project/python-multipart/) | File uploads | Apache-2.0 |
 | Python development | [HTTPX](https://pypi.org/project/httpx/) | API tests | BSD-3-Clause |
 | Python development | [lxml-stubs](https://pypi.org/project/lxml-stubs/) | Type checking | Apache-2.0 |
+| Python development | [jsonschema](https://pypi.org/project/jsonschema/) | Report schema tests | MIT |
 | Python build | [Hatchling](https://pypi.org/project/hatchling/) | Build Python packages | MIT |
 | Python development | [Ruff](https://pypi.org/project/ruff/) | Linting | MIT |
 | Python development | [mypy](https://pypi.org/project/mypy/) | Type checking | MIT |

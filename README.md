@@ -34,7 +34,7 @@ The stack is Python, `python-pptx` with targeted `lxml` OOXML support, PyMuPDF, 
 
 The same checks are available to AI clients through a local [MCP server](apps/mcp/README.md) (stdio): `uv run slidelegible-mcp --allow /path/to/decks`.
 
-Not done yet: remote MCP (Streamable HTTP), Docker, and the limits and authentication needed before exposing the web tool to a network. The web tool has no login and no upload size or slide limits, so run it only on your own machine. Remaining work is tracked in the [implementation checklist](docs/TODO.md).
+Both refuse oversized or hostile files, check every corrected file before returning it, and keep data only briefly ([data retention and limits](docs/data-retention.md)). The web tool has **no login**: run it on your own machine only. Not done yet: remote MCP (Streamable HTTP) and a shared, authenticated deployment. Remaining work is tracked in the [implementation checklist](docs/TODO.md).
 
 ## Run locally
 
@@ -49,9 +49,20 @@ cd ../../..
 uv run uvicorn slidelegible_web.app:app
 ```
 
-Open <http://127.0.0.1:8000>. Uploaded files and generated images live in a private temporary folder that is deleted when the server stops.
+Open <http://127.0.0.1:8000>. Uploaded files and generated images live in a private temporary folder; only the latest 10 uploads are kept and everything is deleted when the server stops. Limits and their environment variables are in [data retention and limits](docs/data-retention.md).
 
 For frontend development, run the API with `uv run uvicorn slidelegible_web.app:app --reload` and, in `apps/web/frontend`, `npm run dev`; open the Vite URL (it forwards `/api` to port 8000).
+
+### Docker
+
+The image contains LibreOffice 26.2 and CJK fonts, so previews look the same on every machine:
+
+```sh
+docker build -t slidelegible .
+docker run --rm -p 127.0.0.1:8000:8000 slidelegible
+```
+
+Keep `127.0.0.1:` in the port mapping; the tool has no login.
 
 ### Renderers
 
@@ -74,11 +85,13 @@ Environment variables: `SLIDELEGIBLE_RENDERER` (`auto`, `onlyoffice`, `libreoffi
 ```sh
 uv run ruff check .
 uv run mypy
-uv run pytest
+uv run pytest                       # includes real-LibreOffice tests when it is installed
+uv run pytest -m renderer           # only those
+uv run python tests/benchmarks/bench.py
 uv run python tests/fixtures/decks.py fixtures-out
 ```
 
-CI runs Ruff (lint and format), mypy, and pytest on Python 3.11–3.13, and builds the frontend. The tests use fake renderers, so CI does not install LibreOffice or ONLYOFFICE.
+CI runs Ruff (lint and format), mypy, and the tests that need no office suite on Python 3.11–3.13, builds the frontend, and runs the renderer tests in a separate job with Ubuntu's LibreOffice.
 
 The last command writes synthetic test decks, including `demo.pptx` with every supported case; `examples/demo-low-contrast.pptx` is a copy.
 
@@ -87,7 +100,8 @@ The last command writes synthetic test decks, including `demo.pptx` with every s
 - [Architecture](docs/architecture.md)
 - [Repository structure](docs/repository-structure.md)
 - [Core library specification](docs/core-library.md)
-- [Supported content](docs/supported-content.md)
+- [Supported content and known limitations](docs/supported-content.md)
+- [Data retention, limits, and network exposure](docs/data-retention.md)
 - [Algorithm design](docs/algorithm-design.md)
 - [PowerPoint processing](docs/pptx-processing.md)
 - [Web architecture](docs/web-architecture.md)
@@ -100,7 +114,7 @@ The last command writes synthetic test decks, including `demo.pptx` with every s
 
 ## Contributing
 
-Open an issue to report a problem or propose a change. Contributions should keep domain behavior in the shared core, add regression fixtures for supported PowerPoint constructs, and clearly label renderer-dependent behavior. Before opening a pull request, run the checks above; CI must pass.
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: keep domain behavior in the shared core, add regression fixtures for supported PowerPoint constructs, label renderer-dependent behavior, and make sure CI passes.
 
 ## License
 

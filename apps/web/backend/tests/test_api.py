@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("SLIDELEGIBLE_RENDERER", "none")
+    monkeypatch.setenv("SLIDELEGIBLE_WEB_ALLOWED_HOSTS", "testserver")
     from slidelegible_web.app import app
 
     with TestClient(app) as c:

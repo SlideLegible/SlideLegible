@@ -14,6 +14,9 @@ PERCENTILES = (2, 10, 25, 50, 75, 90, 98)
 UNIFORM_RATIO = 1.1  # p2 vs p98 contrast below this counts as a flat color
 MAX_SAMPLES = 6_000
 GLYPH_PADDING = 0.15  # of the character height; allows for small renderer differences
+# A grown scrim reaches this far past the sampled area, so anti-aliased pixels on its
+# edge are never part of the sample (0.05 in).
+SCRIM_MARGIN_EMU = 45_720
 
 
 def map_pages(inspection: Inspection, page_count: int) -> dict[int, int]:
@@ -214,19 +217,32 @@ def _update_background(run: TextRun, samples: list[RGB]) -> bool:
 
 
 def _cover_overflow(inspection: Inspection) -> None:
-    """Grow scrim rectangles so they also cover text drawn outside its shape."""
+    """Grow scrim rectangles so they cover every glyph box that is sampled.
+
+    Glyph boxes include the font's ascent, so even text that stays inside its shape can
+    reach a little above it; a scrim that stopped at the shape would leave that strip
+    uncovered and the text would still measure as failing.
+    """
     shapes: dict[tuple[int, str], list[TextRun]] = defaultdict(list)
     for run in inspection.runs:
         shapes[(run.slide_index, run.shape_path)].append(run)
     for runs in shapes.values():
         box, anchor = runs[0].box, runs[0].scrim_anchor
-        if box is None or anchor is None or not any(r.overflows for r in runs):
+        if box is None or anchor is None or box.w <= 0 or box.h <= 0:
             continue
-        if box.w <= 0 or box.h <= 0:
+        m = SCRIM_MARGIN_EMU
+        sampled = [
+            replace(g.widened(g.h * GLYPH_PADDING + m), y=g.y - m, h=g.h + 2 * m)
+            for r in runs
+            for g in r.glyphs
+        ]
+        if not sampled:
             continue
-        rects = [box, *(g.widened(g.h * GLYPH_PADDING) for r in runs for g in r.glyphs)]
+        rects = [box, *sampled]
         x0, y0 = min(r.x for r in rects), min(r.y for r in rects)
         x1, y1 = max(r.right for r in rects), max(r.bottom for r in rects)
+        if (x0, y0, x1, y1) == (box.x, box.y, box.right, box.bottom):
+            continue
         # The anchor uses the coordinates of the shape's group, the boxes those of the slide.
         sx, sy = anchor.ext_cx / box.w, anchor.ext_cy / box.h
         grown = replace(

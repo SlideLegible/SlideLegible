@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from slidelegible.errors import InvalidInput, ResourceLimitExceeded, SlideLegibleError
+from slidelegible.errors import InvalidInput, SlideLegibleError
+from slidelegible.pptx.package import check_file_size
 
 from .config import Settings
 
@@ -50,13 +51,7 @@ def resolve_input(raw: str, settings: Settings) -> Path:
 
 
 def read_input(path: Path, settings: Settings) -> bytes:
-    size = path.stat().st_size
-    if size > settings.max_bytes:
-        raise ResourceLimitExceeded(
-            "file_too_large",
-            f"The file is {size / 1048576:.1f} MB; the limit is "
-            f"{settings.max_bytes / 1048576:.0f} MB.",
-        )
+    check_file_size(path.stat().st_size, settings.max_bytes)
     return path.read_bytes()
 
 

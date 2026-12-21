@@ -34,7 +34,25 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check --diff .
       - run: uv run mypy
-      - run: uv run pytest
+      - run: uv run pytest -m "not renderer"
+
+  renderer:
+    name: Renderer (LibreOffice)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LibreOffice and CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk
+          soffice --version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 (no floating major tag)
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # Visual baselines are per LibreOffice version; the comparison is skipped when the
+      # runner's version has none (see tests/renderer/visual.py).
+      - run: uv run pytest -m renderer -v -rs
 
   frontend:
     name: Frontend build

@@ -24,6 +24,13 @@ export function UploadPanel({ caps, onAnalyze }: Props) {
       setFile(null);
       return;
     }
+    const max = caps?.limits?.max_file_bytes;
+    if (max !== undefined && candidate.size > max) {
+      const mb = (bytes: number) => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0);
+      setProblem(t("upload.tooLarge", { size: mb(candidate.size), max: mb(max) }));
+      setFile(null);
+      return;
+    }
     setProblem(null);
     setFile(candidate);
   };
@@ -97,7 +104,11 @@ export function UploadPanel({ caps, onAnalyze }: Props) {
         <button type="submit" className="primary" disabled={!file}>
           {t("analyze.button")}
         </button>
-        <p className="privacy">{t("upload.privacy")}</p>
+        <p className="privacy">
+          {caps?.limits
+            ? t("upload.privacyKeep", { n: caps.limits.keep_uploads })
+            : t("upload.privacy")}
+        </p>
       </form>
     </section>
   );

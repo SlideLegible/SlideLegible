@@ -40,4 +40,18 @@ Text drawn outside its shape is also measured where it appears, even when the sh
 
 ## Package handling
 
-Inputs are validated as ZIP/OOXML; path traversal entries, encrypted packages, and suspicious compression ratios are rejected; XML is parsed without entity expansion or network access. Outputs are new packages in which only the edited XML parts change; all other parts are copied byte-for-byte. Legacy `.ppt` files are not supported.
+Inputs are validated as ZIP/OOXML before anything is decompressed: sizes come from the ZIP directory and are checked against a 512 MB part limit, a 1 GB expanded total, and a compression ratio of 200:1 per part (over 1 MB) and for the whole package (over 10 MB expanded). Path traversal entries, duplicate part names, encrypted packages, and malformed XML are rejected; XML is parsed without entity expansion, DTD loading, or network access. The Web tool and the MCP server also limit the file to 100 MB and 500 slides by default (see [data retention and limits](data-retention.md)).
+
+Outputs are new packages in which only the edited XML parts change. Before a corrected file is returned it is checked: the same parts in the same order, every other part byte-for-byte identical, no new broken relationship, no duplicate shape id on an edited slide, and every recolored run reads back with exactly the proposed color. A file that fails these checks is refused (`unsafe_modification`), never returned. Legacy `.ppt` files are not supported.
+
+The analysis report has a JSON Schema, [`report-1.0.json`](../packages/core/src/slidelegible/schemas/report-1.0.json); any change to its shape needs a new `schema_version`. Reports can be filtered by slide and status (`AnalysisResult.report(slides=..., statuses=...)`).
+
+## Known limitations
+
+- **Picture and gradient backgrounds need a renderer.** Without ONLYOFFICE or LibreOffice they are reported as unknown and not corrected; there are no previews.
+- **Rendered results are estimates.** A fix over a picture is re-checked from the file only as "estimate"; the renderer test (`pytest -m renderer`) re-renders the corrected demo deck and confirms it passes.
+- **Vertical East Asian text and LibreOffice 24.2.** LibreOffice 24.2 writes a PDF in which the same characters on other slides overlap once a slide uses vertical (`eaVert`) text. Both MuPDF and PDFium draw it wrongly, so previews and sampling on those slides are off. LibreOffice 26.2 exports it correctly (versions in between are untested). The Docker image uses 26.2.
+- **Windows and macOS** are not covered by CI; path handling in the MCP server is tested on Linux only.
+- **ONLYOFFICE** rendering is tested with a fake converter only.
+- **Memory.** Rendering keeps one PNG per slide (and raw pixels only for the text-free render that is sampled). Measure your own decks with `uv run python tests/benchmarks/bench.py deck.pptx`.
+- **No time limit** on parsing and analysis; only rendering has a timeout (`SLIDELEGIBLE_RENDER_TIMEOUT`).

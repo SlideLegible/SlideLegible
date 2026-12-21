@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from slidelegible import __version__
@@ -28,7 +28,7 @@ from slidelegible.api import AnalysisResult, analyze_presentation, apply_correct
 from slidelegible.errors import RenderingFailure, RenderingUnavailable, SlideLegibleError
 from slidelegible.i18n import LANGS
 from slidelegible.policy import PRESETS, PolicyName, get_policy
-from slidelegible.pptx.package import PptxPackage
+from slidelegible.pptx.package import PptxPackage, check_file_size
 from slidelegible.render import (
     DEFAULT_DPI,
     describe_renderers,
@@ -39,6 +39,7 @@ from slidelegible.render import (
 )
 from slidelegible.report_html import build_html_report
 
+from .settings import WebSettings
 from .store import AnalysisRecord, CorrectionRecord, Job, Store, Upload, new_id
 
 PPTX_MEDIA = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -55,11 +56,13 @@ STATUS_FOR_CATEGORY = {
 
 store: Store
 executor: ThreadPoolExecutor
+settings: WebSettings
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    global store, executor
+    global store, executor, settings
+    settings = WebSettings.from_env()
     store = Store()
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="slidelegible-job")
     try:
@@ -78,6 +81,55 @@ async def core_error_handler(_request: Request, exc: SlideLegibleError) -> JSONR
     return JSONResponse(
         status_code=STATUS_FOR_CATEGORY.get(exc.category, 500), content={"error": exc.to_dict()}
     )
+
+
+def _refuse(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"category": "permission_denied", "code": code, "message": message}},
+    )
+
+
+@app.middleware("http")
+async def local_only(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Answer only to the local host names, and accept writes only from this site's pages.
+
+    Stops other websites open in the same browser from using the API (cross-site form
+    posts) or reading it through a host name that points at this machine (DNS rebinding).
+    """
+    if not settings.host_allowed(request.headers.get("host", "")):
+        return _refuse(421, "host_not_allowed", "Open the tool at http://127.0.0.1:8000.")
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None:
+        netloc = urlsplit(origin).netloc if origin != "null" else ""
+        if not netloc or not settings.host_allowed(netloc):
+            return _refuse(403, "origin_not_allowed", "Requests from other sites are refused.")
+    return await call_next(request)
+
+
+def _too_busy() -> None:
+    if store.pending_jobs() >= settings.max_pending_jobs:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "too_many_jobs",
+                "message": "Too many analyses are waiting; try again when one finishes.",
+            },
+        )
+
+
+async def _read_limited(file: UploadFile) -> bytes:
+    if file.size is not None:
+        check_file_size(file.size, settings.max_bytes)
+    chunks: list[bytes] = []
+    size = 0
+    while chunk := await file.read(1024 * 1024):
+        size += len(chunk)
+        check_file_size(size, settings.max_bytes)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _not_found(what: str) -> HTTPException:
@@ -107,6 +159,11 @@ def capabilities() -> dict[str, Any]:
             for name in PolicyName
         ],
         "languages": list(LANGS),
+        "limits": {
+            "max_file_bytes": settings.max_bytes,
+            "max_slides": settings.max_slides,
+            "keep_uploads": settings.keep_uploads,
+        },
     }
 
 
@@ -115,14 +172,15 @@ def capabilities() -> dict[str, Any]:
 
 @app.post("/api/v1/presentations")
 async def upload(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: B008
-    data = await file.read()
-    package = PptxPackage(data)  # validates; raises InvalidInput
+    data = await _read_limited(file)
+    package = PptxPackage(data, settings.limits)  # validates; raises InvalidInput
     upload_id = new_id()
     path = store.root / f"upload-{upload_id}.pptx"
     path.write_bytes(data)
     record = Upload(upload_id, file.filename or "presentation.pptx", path, len(package.slide_parts))
     with store.lock:
         store.uploads[upload_id] = record
+    store.evict_uploads(settings.keep_uploads)
     return {"id": upload_id, "filename": record.filename, "slides": record.slides}
 
 
@@ -190,7 +248,7 @@ def _correct(
         if job:
             job.stage, job.progress = "render_corrected", 0.5
         try:
-            pages = render_pptx(renderer, outcome.data, DEFAULT_DPI)
+            pages = render_pptx(renderer, outcome.data, DEFAULT_DPI, pixels=False)
             correction.previews = _preview_artifacts(pages, len(analysis.inspection.slides))
         except (RenderingFailure, RenderingUnavailable) as exc:
             correction.render_error = exc.message
@@ -221,8 +279,9 @@ def start_analysis(upload_id: str, body: AnalysisRequest) -> dict[str, Any]:
     upload = store.uploads.get(upload_id)
     if upload is None:
         raise _not_found("presentation")
+    _too_busy()
     policy = get_policy(body.policy, soften=body.soften)
-    job = store.new_job("analysis")
+    job = store.new_job("analysis", upload_id)
 
     def work(j: Job) -> dict[str, Any]:
         def progress(stage: str, fraction: float) -> None:
@@ -230,7 +289,12 @@ def start_analysis(upload_id: str, body: AnalysisRequest) -> dict[str, Any]:
 
         data = upload.path.read_bytes()
         result: AnalysisResult = analyze_presentation(
-            data, upload.filename, policy, get_renderer(), progress=progress
+            data,
+            upload.filename,
+            policy,
+            get_renderer(),
+            limits=settings.limits,
+            progress=progress,
         )
         record = AnalysisRecord(new_id(), upload_id, result)
         record.original_previews = _preview_artifacts(
@@ -270,7 +334,8 @@ def start_correction(analysis_id: str, body: CorrectionRequest) -> dict[str, Any
     record = store.analyses.get(analysis_id)
     if record is None:
         raise _not_found("analysis")
-    job = store.new_job("correction")
+    _too_busy()
+    job = store.new_job("correction", record.upload_id)
 
     def work(j: Job) -> dict[str, Any]:
         correction = _correct(record, body.suggestion_ids, j)

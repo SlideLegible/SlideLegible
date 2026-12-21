@@ -33,7 +33,7 @@ This checklist tracks implementation work. Documentation in this planning phase 
 
 - [x] Model exact background colors for supported solid fills and inheritance cases.
 - [x] Implement contrast analysis, severity, evidence, confidence, and partial-result reporting.
-- [ ] Serialize reports to stable JSON-compatible schema and support slide/element filtering.
+- [x] Serialize reports to stable JSON-compatible schema and support slide/element filtering.
 - [x] Add uncertainty behavior for unknown, layered, transparent, gradient, and image backgrounds.
 
 ## Phase 5 — Correction planning
@@ -49,7 +49,7 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - [ ] Define renderer process boundary, supported environments, timeouts, resource limits, and version reporting.
 - [x] Implement isolated LibreOffice conversion and PDF-to-image preview generation.
 - [x] Sample complex backgrounds with confidence and exact/estimated classification.
-- [ ] Establish renderer-tagged visual regression fixtures and review tolerances.
+- [x] Establish renderer-tagged visual regression fixtures and review tolerances.
 - [x] Verify analysis still succeeds when rendering is unavailable.
 
 ## Phase 7 — PPTX modification and export
@@ -57,7 +57,7 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - [x] Implement targeted color writes to a working copy while preserving unrelated package parts.
 - [x] Reject stale correction plans and never overwrite inputs by default.
 - [x] Apply only selected suggestions and return per-item applied/skipped reasons.
-- [ ] Validate exported package, target colors, relationships, and preservation invariants.
+- [x] Validate exported package, target colors, relationships, and preservation invariants.
 - [x] Document unsupported and unsafe modifications in the public content matrix.
 
 ## Phase 8 — MCP adapter
@@ -73,8 +73,8 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - [x] Implement upload validation, private staging, job status, and artifact lifecycle.
 - [x] Add analysis, report, preview, selective correction, and download endpoints.
 - [x] Map typed core errors and partial statuses consistently to HTTP responses.
-- [ ] Add authentication/authorization and rate controls appropriate to deployment mode.
-- [ ] Test cleanup, expiry, limits, unauthorized access, and adapter/core behavioral consistency.
+- [x] Add authentication/authorization and rate controls appropriate to deployment mode.
+- [x] Test cleanup, expiry, limits, unauthorized access, and adapter/core behavioral consistency.
 
 ## Phase 10 — Web frontend
 
@@ -82,16 +82,16 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - [x] Display analysis summary, slide-filtered findings, evidence, uncertainty, and proposed changes.
 - [x] Add original/corrected previews and selective accept/reject controls.
 - [x] Support corrected PPTX and report download, including partial-success messaging.
-- [ ] Check keyboard accessibility, responsive layout, and large-report pagination.
+- [x] Check keyboard accessibility, responsive layout, and large-report pagination.
 
 ## Phase 11 — Integration, hardening, and release
 
-- [ ] Add cross-interface tests proving Web and MCP use the same policies and core results.
+- [x] Add cross-interface tests proving Web and MCP use the same policies and core results.
 - [ ] Add security tests for malformed PPTX, ZIP bombs, XML hazards, path traversal, and renderer isolation.
-- [ ] Benchmark parse, analysis, render, and peak memory across representative decks.
-- [ ] Establish CI for pure tests and a separate pinned renderer job.
+- [x] Benchmark parse, analysis, render, and peak memory across representative decks.
+- [x] Establish CI for pure tests and a separate pinned renderer job.
 - [ ] Add Docker deployment for a reproducible renderer environment when deployment targets are selected.
-- [ ] Publish supported-content matrix, known limitations, retention policy, and contribution guide.
+- [x] Publish supported-content matrix, known limitations, retention policy, and contribution guide.
 - [ ] Review license compatibility and release/versioning policy.
 
 ## Later enhancements
@@ -100,11 +100,17 @@ This checklist tracks implementation work. Documentation in this planning phase 
 - [ ] Add a CLI adapter that invokes the existing core, if contributor demand supports it.
 - [ ] Expand format and OOXML coverage based on fixture-backed preservation evidence.
 
-## Notes from the MVP branch
+## Notes
 
-- Package limits exist (`PackageLimits`) but the local Web deployment disables size and slide limits; time and memory limits are not enforced yet.
-- ONLYOFFICE (`x2t`) rendering is implemented next to LibreOffice (ADR 004) and is tested with a fake converter only.
-- Rendering has a timeout but no memory limit or sandbox; visual regression baselines are not set up.
-- The MCP server (`apps/mcp`) runs over stdio only, with `--allow` folders, a file size and slide limit, and outputs that never overwrite a file. Input schemas are typed; results are JSON in `structuredContent` without a published output schema, because errors share the same channel. Remote Streamable HTTP stays disabled.
-- CI (`.github/workflows/ci.yml`) runs Ruff, mypy, and pytest on Linux with Python 3.11–3.13 and builds the frontend. The pinned renderer job is not set up, so the Phase 11 CI item stays open.
-- The Web backend is local single-user: no authentication, rate limits, or expiry beyond deleting everything when the server stops.
+What is still open in the items above, and decisions behind the ticked ones:
+
+- **Phase 3 limits:** ZIP structure, part size, expanded size, compression ratio, duplicate names, file size, and slide count are enforced (Web and MCP share the defaults in `slidelegible.pptx.package`). There is no time limit on parsing and analysis, so the item stays open.
+- **Phase 6 renderer boundary:** rendering has a timeout and reports its version, but no memory limit or sandbox. The Docker image (LibreOffice 26.2) is the recommended way to isolate it.
+- **Phase 6 visual regression:** baselines are kept per LibreOffice version (`tests/renderer/baselines/libreoffice-24.2`, `-26.2`); a slide fails when more than 2 % of its pixels differ by more than 48 levels. Other versions skip the comparison.
+- **Phase 9 auth (local mode):** the Web tool is single-user on 127.0.0.1. It accepts only local host names (DNS rebinding), refuses cross-site writes (Origin), caps queued jobs (429), keeps the latest 10 uploads, and limits file size and slides. A hosted mode still needs real authentication.
+- **Phase 11 CI:** the renderer job installs Ubuntu's LibreOffice (26.2 on `ubuntu-latest` today) instead of a pinned build; baselines are tagged by version so a change of version is visible as a skipped comparison.
+- **Phase 11 security tests:** malformed packages, ZIP bombs (single and many small parts, understated sizes), XML entities, path traversal, and duplicate names are tested (`test_security.py`); renderer isolation is not, so the item stays open.
+- **Phase 11 Docker:** a local image exists (`Dockerfile`); a hosted deployment target has not been chosen.
+- **MCP:** stdio only, with `--allow` folders, a file size and slide limit, and outputs that never overwrite a file. Results are JSON in `structuredContent` without a published output schema, because errors share the same channel. Remote Streamable HTTP stays disabled.
+- **ONLYOFFICE** (`x2t`) rendering is tested with a fake converter only.
+- **Known renderer bug:** LibreOffice 24.2 breaks previews of other slides when a deck has vertical East Asian text; 26.2 does not (see `docs/supported-content.md`).

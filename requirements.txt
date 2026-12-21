@@ -7,3 +7,4 @@ mypy>=1.13,<2
 pytest>=8.3,<9
 httpx>=0.28,<1
 lxml-stubs>=0.5.1
+jsonschema>=4.23,<5

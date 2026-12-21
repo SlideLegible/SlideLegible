@@ -11,15 +11,19 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from slidelegible.pptx.package import DEFAULT_LIMITS, PackageLimits
+from slidelegible.pptx.package import (
+    DEFAULT_MAX_FILE_BYTES,
+    DEFAULT_MAX_SLIDES,
+    PackageLimits,
+    adapter_limits,
+)
 
 ENV_ALLOW = "SLIDELEGIBLE_MCP_ALLOW"
 ENV_OUTPUT_DIR = "SLIDELEGIBLE_MCP_OUTPUT_DIR"
 ENV_MAX_MB = "SLIDELEGIBLE_MCP_MAX_MB"
 ENV_MAX_SLIDES = "SLIDELEGIBLE_MCP_MAX_SLIDES"
 
-DEFAULT_MAX_MB = 100
-DEFAULT_MAX_SLIDES = 500
+DEFAULT_MAX_MB = DEFAULT_MAX_FILE_BYTES // (1024 * 1024)
 MAX_ANALYSES = 8  # analyses kept in memory; the oldest is dropped first
 MAX_RENDERED_DECKS = 2  # decks whose rendered pages are kept for previews
 
@@ -37,13 +41,7 @@ class Settings:
 
     @property
     def limits(self) -> PackageLimits:
-        return PackageLimits(
-            max_parts=DEFAULT_LIMITS.max_parts,
-            max_part_bytes=DEFAULT_LIMITS.max_part_bytes,
-            max_total_bytes=DEFAULT_LIMITS.max_total_bytes,
-            max_compression_ratio=DEFAULT_LIMITS.max_compression_ratio,
-            max_slides=self.max_slides,
-        )
+        return adapter_limits(self.max_slides)
 
     @classmethod
     def create(
