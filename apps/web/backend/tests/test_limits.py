@@ -79,6 +79,38 @@ def test_old_uploads_and_their_files_are_deleted(monkeypatch: pytest.MonkeyPatch
         assert len(web.store.uploads) == 2
 
 
+def test_oldest_uploads_are_deleted_to_fit_storage_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from slidelegible_web import app as web
+
+    size = len(decks.deck_basic())
+    limit_mb = f"{2.5 * size / 1048576:.6f}"  # room for two decks, not three
+    for client in _client(monkeypatch, STORAGE_LIMIT_MB=limit_mb):
+        limit = client.get("/api/v1/capabilities").json()["limits"]["max_storage_bytes"]
+        assert limit == int(float(limit_mb) * 1048576)
+        ids = [_upload(client, decks.deck_basic()).json()["id"] for _ in range(3)]
+        assert list(web.store.uploads) == ids[1:]
+        assert web.store.storage_bytes() <= limit
+        assert client.post(f"/api/v1/presentations/{ids[0]}/analysis", json={}).status_code == 404
+
+
+def test_newest_upload_is_kept_even_if_it_alone_exceeds_storage_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from slidelegible_web import app as web
+
+    size = len(decks.deck_basic())
+    for client in _client(monkeypatch, STORAGE_LIMIT_MB=f"{size / 2 / 1048576:.6f}"):
+        first = _upload(client, decks.deck_basic()).json()["id"]
+        second = _upload(client, decks.deck_basic()).json()["id"]
+        assert list(web.store.uploads) == [second]
+        assert first not in web.store.uploads
+
+
+def test_no_storage_limit_by_default(client: TestClient) -> None:
+    limits = client.get("/api/v1/capabilities").json()["limits"]
+    assert limits["max_storage_bytes"] is None
+
+
 def test_too_many_pending_jobs(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from slidelegible_web import app as web
 

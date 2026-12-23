@@ -163,6 +163,7 @@ def capabilities() -> dict[str, Any]:
             "max_file_bytes": settings.max_bytes,
             "max_slides": settings.max_slides,
             "keep_uploads": settings.keep_uploads,
+            "max_storage_bytes": settings.max_storage_bytes,
         },
     }
 
@@ -181,7 +182,13 @@ async def upload(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: B008
     with store.lock:
         store.uploads[upload_id] = record
     store.evict_uploads(settings.keep_uploads)
+    _enforce_storage_limit()
     return {"id": upload_id, "filename": record.filename, "slides": record.slides}
+
+
+def _enforce_storage_limit() -> None:
+    if settings.max_storage_bytes is not None:
+        store.enforce_storage_limit(settings.max_storage_bytes)
 
 
 # --- jobs ----------------------------------------------------------------------------
@@ -220,6 +227,8 @@ def _run(job: Job, work: Any) -> None:
     except Exception as exc:  # report unexpected failures without crashing the worker
         job.status = "failed"
         job.error = {"category": "internal", "code": "internal_error", "message": str(exc)}
+    # The job may have added generated files; the upload it used is no longer busy.
+    _enforce_storage_limit()
 
 
 def _preview_artifacts(pages: list[Any], slides: int) -> dict[int, str]:

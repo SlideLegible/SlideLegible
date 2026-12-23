@@ -107,28 +107,55 @@ class Store:
         Uploads with a queued or running job are kept until the job ends.
         """
         with self.lock:
-            busy = {j.upload_id for j in self.jobs.values() if j.status in ("queued", "running")}
             old = list(self.uploads)[: max(len(self.uploads) - keep, 0)]
-            removed: list[str] = []
-            for upload_id in old:
-                if upload_id in busy:
-                    continue
-                upload = self.uploads.pop(upload_id)
-                upload.path.unlink(missing_ok=True)
-                for aid in [a.id for a in self.analyses.values() if a.upload_id == upload_id]:
-                    record = self.analyses.pop(aid)
-                    artifacts = set(record.original_previews.values())
-                    for cid in [c.id for c in self.corrections.values() if c.analysis_id == aid]:
-                        correction = self.corrections.pop(cid)
-                        artifacts |= {correction.pptx_artifact, *correction.previews.values()}
-                    for art in artifacts:
-                        artifact = self.artifacts.pop(art, None)
-                        if artifact is not None:
-                            artifact.path.unlink(missing_ok=True)
-                for jid in [j.id for j in self.jobs.values() if j.upload_id == upload_id]:
-                    del self.jobs[jid]
-                removed.append(upload_id)
-            return removed
+            return [uid for uid in old if self._evict_locked(uid)]
+
+    def storage_bytes(self) -> int:
+        """Size of the uploads and generated files currently on disk."""
+        with self.lock:
+            return self._storage_locked()
+
+    def enforce_storage_limit(self, max_bytes: int) -> list[str]:
+        """Delete the oldest uploads until the stored files fit in ``max_bytes``.
+
+        The newest upload is never deleted, so the file just sent stays usable even
+        when it alone is larger than the limit. Uploads with a queued or running job
+        are skipped until the job ends.
+        """
+        removed: list[str] = []
+        with self.lock:
+            while self._storage_locked() > max_bytes:
+                candidates = list(self.uploads)[:-1]  # oldest first, newest excluded
+                victim = next((uid for uid in candidates if self._evict_locked(uid)), None)
+                if victim is None:
+                    break
+                removed.append(victim)
+        return removed
+
+    def _storage_locked(self) -> int:
+        paths = [u.path for u in self.uploads.values()] + [a.path for a in self.artifacts.values()]
+        return sum(p.stat().st_size for p in paths if p.exists())
+
+    def _evict_locked(self, upload_id: str) -> bool:
+        """Delete one upload with its analyses and files. Returns False if it is busy."""
+        busy = {j.upload_id for j in self.jobs.values() if j.status in ("queued", "running")}
+        if upload_id in busy or upload_id not in self.uploads:
+            return False
+        upload = self.uploads.pop(upload_id)
+        upload.path.unlink(missing_ok=True)
+        for aid in [a.id for a in self.analyses.values() if a.upload_id == upload_id]:
+            record = self.analyses.pop(aid)
+            artifacts = set(record.original_previews.values())
+            for cid in [c.id for c in self.corrections.values() if c.analysis_id == aid]:
+                correction = self.corrections.pop(cid)
+                artifacts |= {correction.pptx_artifact, *correction.previews.values()}
+            for art in artifacts:
+                artifact = self.artifacts.pop(art, None)
+                if artifact is not None:
+                    artifact.path.unlink(missing_ok=True)
+        for jid in [j.id for j in self.jobs.values() if j.upload_id == upload_id]:
+            del self.jobs[jid]
+        return True
 
     def cleanup(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
