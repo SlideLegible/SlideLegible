@@ -17,7 +17,10 @@ Uploads that still have a queued or running job are kept until the job ends. Dow
 | File size | 100 MB | `SLIDELEGIBLE_WEB_MAX_MB` |
 | Slides | 500 | `SLIDELEGIBLE_WEB_MAX_SLIDES` |
 | Uploads kept | 10 | `SLIDELEGIBLE_WEB_KEEP_UPLOADS` |
+| Total storage of the temporary folder | No limit | `SLIDELEGIBLE_WEB_STORAGE_LIMIT_MB` |
 | Queued or running jobs | 4 (more return 429) | `SLIDELEGIBLE_WEB_MAX_PENDING_JOBS` |
+
+The storage limit counts uploads and the files made from them (corrected decks, previews). When the total is over the limit, the oldest uploads and their files are deleted until it fits. The newest upload is never deleted, so a single deck larger than the limit still works, and uploads with a running job are skipped until the job ends. Set it in `.env` or the environment, for example `SLIDELEGIBLE_WEB_STORAGE_LIMIT_MB=500`.
 
 ### Network exposure
 
